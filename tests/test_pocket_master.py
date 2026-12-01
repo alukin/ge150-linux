@@ -274,3 +274,26 @@ def test_restore_sends_documented_frames_and_requires_terminal_status(
     with pytest.raises(protocol.PocketMasterError, match="did not confirm completion"):
         protocol.restore_preset(stopped, 0, data, previous.append)
     assert not stopped.exchanges
+
+
+def test_fx2_flanger_and_mouse_reorder_match_captured_commands() -> None:
+    flanger = next(i for i, m in protocol.model_choices("FX2").items() if m.name == "Flanger")
+    before = live_record()
+    models = (27, *range(1, 10))
+    after = before.replace(tlv(0x3003, pack("<10I", *models)),
+                           tlv(0x3003, pack("<10I", *models[:6], flanger, *models[7:])))
+    capture = bytes.fromhex(
+        "f0040500010000000e01010407000600000000000000060000000000000101000000000004f7")
+    midi = ScriptedMidi([*live_exchange(0, before), (protocol._decode(capture)[2], []),
+                         *directory_exchange(), *live_exchange(0, after)])
+    result = protocol.set_model(midi, protocol._chain(before)[6], flanger, 0)
+    assert result.chain[6].model_id == flanger
+    distance = protocol.drop_distance(result.chain, "FX2", "AMP", False)
+    order = bytes([0, 1, 6, 2, 3, 4, 5, 7, 8, 9])
+    reordered = after.replace(tlv(0x3002, bytes(range(10))), tlv(0x3002, order))
+    capture = bytes.fromhex("f00f0900010000000c010104040000000100060002000300040005000700080009f7")
+    midi = ScriptedMidi([*live_exchange(0, after), (protocol._decode(capture)[2], []),
+                         *directory_exchange(), *live_exchange(0, reordered)])
+    result = protocol.move_module(midi, result, "FX2", distance)
+    assert tuple(m.name for m in result.chain) == tuple(protocol.MODULE_NAMES[i] for i in order)
+    assert protocol.moved_order(result.chain, "AMP", -1) == ()

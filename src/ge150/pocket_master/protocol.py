@@ -14,7 +14,7 @@ from time import monotonic, sleep
 from typing import Protocol
 
 from ge150.pocket_master import prst
-from ge150.pocket_master.catalog import get_model
+from ge150.pocket_master.catalog import get_model, model_choices
 from ge150.pocket_master.prst import crc8 as _crc8
 
 SETTINGS = b"\x12\x10"
@@ -280,6 +280,74 @@ def set_module_enabled(
 
     return _confirm_change(transport, matches,
                            "The Pocket Master did not confirm the effect change")
+
+
+def set_model(transport: MidiTransport, block: ModuleState, target: int, slot: int) -> Snapshot:
+    if target not in model_choices(block.name):
+        raise PocketMasterError("Unsupported Pocket Master effect model")
+    active, live = _read_live(transport)
+    if active != slot or block not in _chain(live):
+        raise PocketMasterError("The Pocket Master effect changed. Refresh and try again.")
+    index = MODULE_NAMES.index(block.name)
+    if block.model_id != target:
+        # Scream uses the short form in the SonicMaster command table.
+        fields = (index, target) if (block.name, target) == ("DRV", 0x03000000) else (
+            index, index, target)
+        _send_change(transport, b"\x11\x47" + pack("<" + "I" * len(fields), *fields))
+    return _confirm_change(transport, lambda active, chain: active == slot and any(
+        m.name == block.name and m.model_id == target for m in chain),
+        "The Pocket Master did not confirm the model change")
+
+
+_FIXED = ("DRV", "AMP", "IR", "EQ")
+_MOVABLE = ("NR", "FX1", "FX2", "DLY", "RVB")
+
+
+def _units(order: tuple[str, ...]) -> list[str]:
+    return [m for m in order if m not in (*_FIXED[1:], "Clone")]
+
+
+def _expand(units: list[str]) -> tuple[str, ...]:
+    return tuple(n for m in [*units, "Clone"] for n in (_FIXED if m == "DRV" else (m,)))
+
+
+def drop_distance(chain: tuple[ModuleState, ...], name: str, target: str, after: bool) -> int:
+    units = _units(tuple(m.name for m in chain))
+    target = "DRV" if target in _FIXED else target
+    if name not in _MOVABLE or name not in units or target == name:
+        return 0
+    start = units.index(name)
+    units.remove(name)
+    if target == "Clone":
+        return len(units) - start
+    return units.index(target) + int(after) - start if target in units else 0
+
+
+def moved_order(chain: tuple[ModuleState, ...], name: str, direction: int) -> tuple[str, ...]:
+    order = tuple(m.name for m in chain)
+    units = _units(order)
+    if name not in _MOVABLE or name not in units or direction == 0 or _expand(units) != order:
+        return ()
+    index = units.index(name)
+    dest = index + direction
+    if not 0 <= dest < len(units):
+        return ()
+    units.insert(dest, units.pop(index))
+    return _expand(units)
+
+
+def move_module(
+    transport: MidiTransport, snapshot: Snapshot, name: str, direction: int,
+) -> Snapshot:
+    order = moved_order(snapshot.chain, name, direction)
+    slot, live = _read_live(transport)
+    if (not order or slot != snapshot.active_slot
+            or tuple(m.name for m in _chain(live)) != tuple(m.name for m in snapshot.chain)):
+        raise PocketMasterError("The Pocket Master chain changed. Refresh and try again.")
+    _send_change(transport, b"\x11\x44" + bytes(MODULE_NAMES.index(n) for n in order))
+    return _confirm_change(transport, lambda active, chain: active == slot
+                           and tuple(m.name for m in chain) == order,
+                           "The Pocket Master did not confirm the chain order")
 
 
 def set_parameter(

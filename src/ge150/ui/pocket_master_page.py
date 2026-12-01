@@ -35,7 +35,7 @@ from ge150.pocket_master.alsa import open_usb, read_usb_snapshot
 from ge150.pocket_master.assistant import Suggestion, suggest
 from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
 from ge150.pocket_master.bluetooth import BluetoothLink
-from ge150.pocket_master.catalog import Parameter, get_model
+from ge150.pocket_master.catalog import Parameter, get_model, model_choices
 from ge150.pocket_master.protocol import (
     USER_PRESET_COUNT,
     MidiTransport,
@@ -44,8 +44,11 @@ from ge150.pocket_master.protocol import (
     PresetName,
     Snapshot,
     UnsavedPreset,
+    move_module,
+    moved_order,
     read_snapshot,
     select_preset,
+    set_model,
     set_module_enabled,
     set_parameter,
 )
@@ -142,6 +145,7 @@ class PocketMasterPage(QWidget):
         header.addWidget(self.ai_button)
         header.addWidget(self.save_button)
         self.chain = PocketChain()
+        self.chain.move_requested.connect(self._move_named_module)
         self.chain.toggled.connect(self._set_enabled)
         self.gear = GearView()
         self.gear.hide()
@@ -175,7 +179,22 @@ class PocketMasterPage(QWidget):
         right = QWidget()
         detail = QVBoxLayout(right)
         detail.setContentsMargins(0, 0, 0, 0)
+        self.effect_controls = QWidget()
+        effect_row = QHBoxLayout(self.effect_controls)
+        self.models = QComboBox()
+        self.models.setAccessibleName(tr("Modelo"))
+        self.models.activated.connect(self._change_model)
+        effect_row.addWidget(self.models, 1)
+        self.moves = {}
+        for direction, label in ((-1, "←"), (1, "→")):
+            button = QPushButton(label)
+            button.setToolTip(tr("Mover antes" if direction < 0 else "Mover después"))
+            button.clicked.connect(partial(self._move_module, direction))
+            effect_row.addWidget(button)
+            self.moves[direction] = button
+        self.effect_controls.hide()
         detail.addWidget(self.gear_title)
+        detail.addWidget(self.effect_controls)
         detail.addWidget(self.gear, 1)
         detail.addWidget(self.parameter_controls)
         self.ai_runner = TaskRunner(self)
@@ -233,6 +252,7 @@ class PocketMasterPage(QWidget):
         self.connection_type.setEnabled(not busy)
         self.presets.setEnabled(not busy)
         self.chain.setEnabled(not busy)
+        self.effect_controls.setEnabled(not busy)
         self.parameter_controls.setEnabled(not busy)
         self._update_preset_actions()
 
@@ -384,9 +404,38 @@ class PocketMasterPage(QWidget):
             return None
         return self.snapshot.chain[row]
 
+    def _change_model(self, row: int) -> None:
+        module = self._selected_module()
+        target = self.models.itemData(row)
+        if self.snapshot and module and target is not None and target != module.model_id:
+            slot = self.snapshot.active_slot
+            self._edit(lambda transport: set_model(transport, module, target, slot), self._display)
+
+    def _move_module(self, direction: int) -> None:
+        module = self._selected_module()
+        if module:
+            self._move_named_module(module.name, direction)
+
+    def _move_named_module(self, name: str, direction: int) -> None:
+        snapshot = self.snapshot
+        if snapshot:
+            self._edit(lambda t: move_module(t, snapshot, name, direction), self._display)
+
     def _show_parameters(self, *_: int, selected_index: int | None = None) -> None:
         module = self._selected_module()
         model = get_model(module.name, module.model_id) if module is not None else None
+        self.models.clear()
+        self.effect_controls.setVisible(module is not None)
+        if module and self.snapshot:
+            choices = model_choices(module.name)
+            for number, choice in choices.items():
+                self.models.addItem(choice.name, number)
+            if self.models.findData(module.model_id) < 0:
+                self.models.addItem(model.name if model else hex(module.model_id), module.model_id)
+            self.models.setCurrentIndex(self.models.findData(module.model_id))
+            self.models.setEnabled(bool(choices))
+            for direction, button in self.moves.items():
+                button.setEnabled(bool(moved_order(self.snapshot.chain, module.name, direction)))
         self.gear.setVisible(module is not None)
         if module:
             self.gear.set_gear(*appearance(module))
@@ -474,6 +523,28 @@ class PocketMasterPage(QWidget):
                 self.chat.reply(tr("El preset ha cambiado. Vuelve a preguntar."))
                 return
             message = answer.explanation
+            if answer.model_change or answer.move:
+                details = []
+                if answer.model_change:
+                    name, number = answer.model_change
+                    details.append(f"{name} → {model_choices(name)[number].name}")
+                if answer.move:
+                    order = moved_order(snapshot.chain, *answer.move)
+                    details.append(" → ".join(m for m in order if m != "Clone"))
+                self.chat.reply(message + "\n" + "\n".join(details))
+                if QMessageBox.question(self, tr("Aplicar en vivo"), "\n".join(details)
+                                        ) == QMessageBox.StandardButton.Yes:
+                    def apply(transport: MidiTransport) -> Snapshot:
+                        result = snapshot
+                        if answer.model_change:
+                            name, number = answer.model_change
+                            block = next(m for m in result.chain if m.name == name)
+                            result = set_model(transport, block, number, result.active_slot)
+                        if answer.move:
+                            result = move_module(transport, result, *answer.move)
+                        return result
+                    self._edit(apply, self._display)
+                return
             if answer.module:
                 row = next(i for i, block in enumerate(snapshot.chain)
                            if block.name == answer.module)

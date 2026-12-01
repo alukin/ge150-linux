@@ -43,3 +43,8 @@ def _models() -> dict[str, dict[int, Model]]:
 
 def get_model(module: str, model_id: int) -> Model | None:
     return _models().get(module, {}).get(model_id)
+
+
+def model_choices(module: str) -> dict[int, Model]:
+    """Factory effect selections; the Clone block has a separate operating mode."""
+    return _models().get(module, {}) if module not in ("NR", "Clone") else {}

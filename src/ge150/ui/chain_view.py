@@ -409,6 +409,8 @@ class ChainView(QFrame):
 
         head = QHBoxLayout()
         title = QLabel(tr("Cadena de efectos"))
+        title.setToolTip(tr(
+            "El GE150 tiene un orden fijo. Selecciona un módulo para cambiar su modelo."))
         title.setObjectName("cardTitle")
         self.count = QLabel()
         self.count.setObjectName("countBadge")
