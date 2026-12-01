@@ -722,7 +722,7 @@ def test_about_dialog_shows_the_project_and_the_system(window: MainWindow) -> No
     text = dialog.report_text()
     assert __version__ in text and "Qt / PySide6" in text
     assert {name for name, _, _ in folders()} >= {"Backups automáticos", "Conversaciones con la IA"}
-    assert "github.com/wh01s17/ge150-linux" in REPO
+    assert REPO == "https://github.com/alukin/ge150-linux"
     dialog.deleteLater()
 
 

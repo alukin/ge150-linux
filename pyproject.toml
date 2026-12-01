@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ge150-linux"
+name = "ge150plus"
 version = "0.6.0"
-description = "Linux editor and CLI for the Mooer GE150 multi-effects pedal"
+description = "Linux editor and CLI for Mooer GE150 and Sonicake Pocket Master pedals"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -33,13 +33,14 @@ ai = ["mcp>=2.3,<3"]
 dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
 
 [project.urls]
-Homepage = "https://github.com/wh01s17/ge150-linux"
-Repository = "https://github.com/wh01s17/ge150-linux"
-Changelog = "https://github.com/wh01s17/ge150-linux/blob/main/CHANGELOG.md"
-Issues = "https://github.com/wh01s17/ge150-linux/issues"
+Homepage = "https://github.com/alukin/ge150-linux"
+Repository = "https://github.com/alukin/ge150-linux"
+Changelog = "https://github.com/alukin/ge150-linux/blob/dual-pedal-editor/CHANGELOG.md"
+Issues = "https://github.com/alukin/ge150-linux/issues"
 
 [project.scripts]
 ge150ctl = "ge150.cli:main"
+ge150plus = "ge150.ui.app:main"
 ge150 = "ge150.ui.app:main"
 ge150-mcp = "ge150.mcp_server.server:main"
 

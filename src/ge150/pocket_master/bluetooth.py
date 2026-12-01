@@ -37,7 +37,7 @@ class BluetoothLink:
             from bleak import BleakClient, BleakScanner
             from bleak.exc import BleakError
         except ImportError as exc:
-            raise PocketMasterError("Install ge150-linux[bluetooth] for wireless MIDI") from exc
+            raise PocketMasterError("Install ge150plus[bluetooth] for wireless MIDI") from exc
 
         connection_errors = (BleakError, OSError, TimeoutError)
 

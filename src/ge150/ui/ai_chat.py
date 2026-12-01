@@ -355,7 +355,7 @@ class AiChat(QWidget):
     def _welcome(self) -> None:
         if importlib.util.find_spec("mcp") is None:
             self._ready(False)
-            self._note(tr("Falta el SDK de MCP: <code>pip install 'ge150-linux[ai]'</code>."))
+            self._note(tr("Falta el SDK de MCP: <code>pip install 'ge150plus[ai]'</code>."))
         elif self.provider.count() == 0:
             self._ready(False)
             self._note(tr(

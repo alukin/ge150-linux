@@ -40,11 +40,11 @@ def _transport(args: argparse.Namespace) -> Transport:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ge150", description="GE150 graphical editor")
+    parser = argparse.ArgumentParser(prog="ge150plus", description="GE150Plus dual-pedal editor")
     parser.add_argument("--sim", action="store_true", help="use the built-in simulator")
     parser.add_argument("--backend", choices=("auto", "hidraw", "usb"), default="auto")
     parser.add_argument("--device", help="hidraw node, e.g. /dev/hidraw4")
-    parser.add_argument("--language", choices=languages(), default=DEFAULT_LANGUAGE,
+    parser.add_argument("--language", choices=languages(), default="en",
                         help="interface language (default: %(default)s)")
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser
@@ -54,11 +54,11 @@ def _create_application(language: str) -> QApplication:
     """Initialize Qt before opening a device connection."""
     # Before the QApplication exists: Qt registers the app ID with the desktop portal at
     # start-up, and setting it later makes a second registration that the portal rejects.
-    QApplication.setApplicationName("GE150 Editor")
+    QApplication.setApplicationName("GE150Plus")
     if QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation,
-                             "ge150.desktop"):
+                             "ge150plus.desktop"):
         # Only when installed: the portal rejects an app ID without a .desktop file.
-        QApplication.setDesktopFileName("ge150")
+        QApplication.setDesktopFileName("ge150plus")
     if "QT_LOGGING_RULES" not in os.environ:
         # Harmless Qt Wayland bug when the focus moves between text fields.
         QLoggingCategory.setFilterRules("qt.qpa.wayland.textinput.warning=false")
@@ -85,10 +85,10 @@ def _pocket_master_window(ge150_error: str) -> QMainWindow:
     status.setAlignment(Qt.AlignmentFlag.AlignCenter)
     tabs = create_device_tabs(status)
     pocket = PocketMasterPage()
-    tabs.addTab(pocket, tr("Pocket Master · Bajo"))
+    tabs.addTab(pocket, "Pocket Master")
     tabs.setCurrentWidget(pocket)
     window = QMainWindow()
-    window.setWindowTitle("GE150 Editor")
+    window.setWindowTitle("GE150Plus")
     window.resize(1280, 820)
     window.setCentralWidget(tabs)
     return window

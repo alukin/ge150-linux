@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/logo.svg" alt="GE150 Editor" width="560"></p>
+<p align="center"><img src="docs/logo.svg" alt="GE150Plus" width="560"></p>
 
-# ge150-linux
+# GE150Plus
 
-Editor libre para Linux de la pedalera **Mooer GE150**: interfaz gráfica (`ge150`) y línea de comandos
+Editor libre para Linux de las pedaleras **Mooer GE150** y **Sonicake Pocket Master**: interfaz gráfica (`ge150plus`) y línea de comandos
 (`ge150ctl`). El protocolo USB se obtuvo por ingeniería inversa del software oficial *Mooer Studio for GE150*
 (Windows). El protocolo, la arquitectura y la hoja de ruta están en [`plan.md`](plan.md).
 

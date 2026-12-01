@@ -60,7 +60,7 @@ def create_device_tabs(ge150_page: QWidget) -> QTabWidget:
     tabs = QTabWidget()
     tabs.setDocumentMode(True)
     tabs.setTabBarAutoHide(True)
-    tabs.addTab(ge150_page, tr("GE150 · Guitarra"))
+    tabs.addTab(ge150_page, "GE150")
     return tabs
 
 
@@ -77,7 +77,7 @@ class MainWindow(QMainWindow):
                 "IA: {label}",
                 label=tr(LABELS.get(tool, tool)),
             ), 4000))
-        self.setWindowTitle("GE150 Editor")
+        self.setWindowTitle("GE150Plus")
         self.resize(1280, 820)
 
         self.presets = PresetList(self.state)
@@ -114,7 +114,7 @@ class MainWindow(QMainWindow):
         self.logo.setObjectName("appLogo")
         logo_file = resources.files("ge150.data").joinpath("ge150.svg")
         self.logo.setPixmap(QIcon(str(logo_file)).pixmap(QSize(40, 40), self.devicePixelRatioF()))
-        self.logo.setToolTip("GE150 Editor")
+        self.logo.setToolTip("GE150Plus")
         header_layout.addWidget(self.logo)
         header_layout.addSpacing(8)
         header_layout.addWidget(self.number)
@@ -211,7 +211,7 @@ class MainWindow(QMainWindow):
         self.central.setEnabled(False)
 
     def add_pocket_master(self) -> None:
-        self.device_tabs.addTab(PocketMasterPage(), tr("Pocket Master · Bajo"))
+        self.device_tabs.addTab(PocketMasterPage(), "Pocket Master")
         self.device_tabs.currentChanged.connect(self._device_changed)
 
     def _device_changed(self, _: int) -> None:

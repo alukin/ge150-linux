@@ -25,7 +25,7 @@ def open_usb() -> Iterator[MidiTransport]:
         raise PocketMasterError(message) from exc
 
     try:
-        with closing(SequencerClient("GE150 Editor")) as client:
+        with closing(SequencerClient("GE150Plus")) as client:
             destinations = []
             for candidate in client.list_ports(input=True, output=True):
                 if not candidate.name.startswith("Pocket Master MIDI"):

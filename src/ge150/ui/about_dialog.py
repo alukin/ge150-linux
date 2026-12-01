@@ -28,7 +28,7 @@ from ge150 import __version__
 from ge150.i18n import tr
 from ge150.model.device_state import DeviceState
 
-REPO = "https://github.com/wh01s17/ge150-linux"
+REPO = "https://github.com/alukin/ge150-linux"
 AUTHOR = "wh01s17"
 AUTHOR_URL = "https://github.com/wh01s17"
 LINKS = (("Repositorio", REPO, "El código, la documentación y las versiones"),
@@ -74,7 +74,7 @@ class AboutDialog(QDialog):
     def __init__(self, state: DeviceState, connection: str = "",
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("Acerca de GE150 Editor"))
+        self.setWindowTitle(tr("Acerca de GE150Plus"))
         self.setObjectName("aboutDialog")
         self.resize(660, 560)
         self.state, self.connection = state, connection
@@ -89,7 +89,7 @@ class AboutDialog(QDialog):
         head.addWidget(logo, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
         texts.setSpacing(4)
-        title = QLabel("GE150 Editor")
+        title = QLabel("GE150Plus")
         title.setObjectName("aboutTitle")
         version = QLabel(tr("versión {version}", version=__version__))
         version.setObjectName("countBadge")
@@ -215,7 +215,7 @@ class AboutDialog(QDialog):
 
     def report_text(self) -> str:
         lines = [f"- {name}: {value}" for name, value in self.system_info()]
-        return "GE150 Editor\n" + "\n".join(lines) + f"\n- Python: {sys.executable}"
+        return "GE150Plus\n" + "\n".join(lines) + f"\n- Python: {sys.executable}"
 
     def _copy(self, button: QPushButton) -> None:
         QGuiApplication.clipboard().setText(self.report_text())

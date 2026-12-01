@@ -1,6 +1,6 @@
 """Shortcuts to open the editor, made to fit the user's desktop (pipx/pip installs bring none).
 
-* Always: the freedesktop menu entry (``$XDG_DATA_HOME/applications/ge150.desktop``) and its
+* Always: the freedesktop menu entry (``$XDG_DATA_HOME/applications/ge150plus.desktop``) and its
   icon. Every desktop's application menu reads it (GNOME, KDE, Xfce, Cinnamon, MATE, LXQt,
   Budgie…), and so do the launchers of tiling window managers (rofi, wofi, fuzzel… under
   Hyprland, Sway, i3).
@@ -26,8 +26,8 @@ from pathlib import Path
 
 from ge150.i18n import tr
 
-APP_ID = "ge150"
-NAME = "GE150 Editor"
+APP_ID = "ge150plus"
+NAME = "GE150Plus"
 
 #: XDG_CURRENT_DESKTOP (lower case) -> name shown to the user.
 DESKTOPS = {
@@ -132,8 +132,8 @@ def entry_text(exec_line: str, icon: str = APP_ID) -> str:
     return "\n".join([
         "[Desktop Entry]", "Type=Application", f"Name={NAME}",
         "GenericName=Multi-effects pedal editor",
-        "Comment=Edit presets, IRs and backups of the Mooer GE150",
-        "Comment[es]=Edita presets, IR y backups de la Mooer GE150",
+        "Comment=Edit Mooer GE150 and Sonicake Pocket Master presets",
+        "Comment[es]=Edita presets de Mooer GE150 y Sonicake Pocket Master",
         f"Exec={exec_line}", f"Icon={icon}", "Terminal=false",
         "Categories=AudioVideo;Audio;Music;", "Keywords=guitar;pedal;mooer;ge150;effects;preset;",
         f"StartupWMClass={APP_ID}", "",

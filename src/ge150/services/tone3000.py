@@ -139,7 +139,7 @@ class _Handler(BaseHTTPRequestHandler):
         ok = not self.server.result.error
         message = (tr("Listo: vuelve al editor.") if ok else
                    tr("TONE3000 respondió: {error}", error=self.server.result.error))
-        body = f"<h2>GE150 Editor</h2><p>{html.escape(message)}</p>".encode()
+        body = f"<h2>GE150Plus</h2><p>{html.escape(message)}</p>".encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

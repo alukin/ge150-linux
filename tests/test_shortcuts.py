@@ -41,12 +41,12 @@ def test_kde_gets_a_menu_entry_and_a_trusted_desktop_icon(env: dict[str, str]) -
     assert "menú de aplicaciones de KDE Plasma y en el escritorio" in plan.describe()
     written = shortcuts.install(env)
     home = Path(env["HOME"])
-    menu = home / ".local/share/applications/ge150.desktop"
-    desktop = home / "Escritorio/ge150.desktop"
-    icon = home / ".local/share/icons/hicolor/scalable/apps/ge150.svg"
+    menu = home / ".local/share/applications/ge150plus.desktop"
+    desktop = home / "Escritorio/ge150plus.desktop"
+    icon = home / ".local/share/icons/hicolor/scalable/apps/ge150plus.svg"
     assert set(written) == {menu, desktop, icon}
     text = menu.read_text()
-    assert "Exec=" in text and "Icon=ge150" in text and "StartupWMClass=ge150" in text
+    assert "Exec=" in text and "Icon=ge150plus" in text and "StartupWMClass=ge150plus" in text
     assert os.access(desktop, os.X_OK) and icon.read_text().startswith("<")
     assert shortcuts.installed(env)
     assert set(shortcuts.remove(env)) == {menu, desktop, icon}
@@ -59,7 +59,7 @@ def test_tiling_window_managers_get_only_the_launcher_entry(env: dict[str, str])
     assert plan.desktop is None
     assert plan.describe() == "el lanzador de aplicaciones de Hyprland (rofi, wofi, fuzzel…)"
     shortcuts.install(env)
-    assert not (Path(env["HOME"]) / "Escritorio/ge150.desktop").exists()
+    assert not (Path(env["HOME"]) / "Escritorio/ge150plus.desktop").exists()
 
 
 def test_never_a_desktop_icon_in_the_home_folder(env: dict[str, str]) -> None:
@@ -72,15 +72,15 @@ def test_a_system_entry_is_not_duplicated(env: dict[str, str]) -> None:
     env["XDG_CURRENT_DESKTOP"] = "GNOME"
     system = Path(env["XDG_DATA_DIRS"]) / "applications"
     system.mkdir(parents=True)
-    (system / "ge150.desktop").write_text("[Desktop Entry]\n")
+    (system / "ge150plus.desktop").write_text("[Desktop Entry]\n")
     assert shortcuts.plan(env).menu is None and shortcuts.installed(env)
 
 
 def test_entry_matches_the_packaged_desktop_file() -> None:
-    """The Arch package installs packaging/ge150.desktop: the same entry, but with ``ge150``
+    """The Arch package installs packaging/ge150plus.desktop: the same entry, but with ``ge150``
     from the PATH instead of an absolute path."""
-    packaged = (Path(__file__).parent.parent / "packaging" / "ge150.desktop").read_text()
-    made = shortcuts.entry_text("ge150")
+    packaged = (Path(__file__).parent.parent / "packaging" / "ge150plus.desktop").read_text()
+    made = shortcuts.entry_text("ge150plus")
 
     def lines(text: str) -> set[str]:
         return {line for line in text.splitlines()
