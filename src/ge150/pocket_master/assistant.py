@@ -62,7 +62,7 @@ def suggest(backend: Backend, snapshot: Snapshot, request: str) -> Suggestion:
         "Use both together if requested. DRV AMP IR EQ move as a fixed group. For model or move "
         "leave control empty. Use empty strings for unused choices. "
         "For advice only or unsupported changes return an empty control and value 0. "
-        "The user previews suggestions and applies changes manually."
+        "The user confirms suggested changes before they are applied live."
     ))
     explanation, key, value = (answer.get(k) for k in ("explanation", "control", "value"))
     if not isinstance(explanation, str) or not explanation.strip():

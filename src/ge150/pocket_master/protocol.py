@@ -301,8 +301,19 @@ def set_model(
             index, index, target)
         _send_change(transport, b"\x11\x47" + pack("<" + "I" * len(fields), *fields))
 
-    # Loading a DSP model may interrupt the first read. Retry reads only. The
-    # directory and firmware cannot change as a consequence of this live edit.
+    def mismatch(chain: tuple[ModuleState, ...]) -> str:
+        if any(m.name == block.name and m.model_id == target for m in chain):
+            return ""
+        return "The Pocket Master did not confirm the model change"
+
+    return _confirm_live(transport, snapshot, mismatch)
+
+
+def _confirm_live(
+    transport: MidiTransport, snapshot: Snapshot,
+    mismatch: Callable[[tuple[ModuleState, ...]], str],
+) -> Snapshot:
+    # A DSP change can interrupt a read. Only repeat reads, never the write.
     deadline = monotonic() + 5
     while True:
         try:
@@ -311,13 +322,14 @@ def set_model(
             if monotonic() >= deadline:
                 raise
         else:
-            if slot != active:
+            if slot != snapshot.active_slot:
                 raise PocketMasterError("The active Pocket Master preset changed during the read")
             chain = _chain(body)
-            if any(m.name == block.name and m.model_id == target for m in chain):
+            reason = mismatch(chain)
+            if not reason:
                 return replace(snapshot, chain=chain)
             if monotonic() >= deadline:
-                raise PocketMasterError("The Pocket Master did not confirm the model change")
+                raise PocketMasterError(reason)
         sleep(0.08)
 
 
@@ -374,27 +386,31 @@ def move_module(
 
 def set_parameter(
     transport: MidiTransport, name: str, model_id: int, index: int, value: float,
-    expected_slot: int,
+    snapshot: Snapshot,
 ) -> Snapshot:
     model = get_model(name, model_id)
     param = next((p for p in model.parameters if p.index == index), None) if model else None
     if param is None or not param.minimum <= value <= param.maximum:
         raise PocketMasterError("Unsupported Pocket Master parameter or value")
     slot, live = _read_live(transport)
-    if slot != expected_slot:
+    if slot != snapshot.active_slot:
         raise PocketMasterError("The active Pocket Master preset changed. Refresh and try again.")
     module = next(block for block in _chain(live) if block.name == name)
     if module.model_id != model_id or len(module.parameters) != PARAMS_PER_MODULE:
         raise PocketMasterError("The Pocket Master effect changed. Refresh and try again.")
-    if module.parameters[index] != value:
+    if not isclose(module.parameters[index], value, abs_tol=1e-4):
         _send_change(transport, b"\x11\x48" + pack("<IIf", MODULE_NAMES.index(name), index, value))
-    def matches(active_slot: int, chain: tuple[ModuleState, ...]) -> bool:
-        updated = next(block for block in chain if block.name == name)
-        return (active_slot == slot and updated.model_id == model_id and bool(updated.parameters)
-                and isclose(updated.parameters[index], value, abs_tol=1e-4))
 
-    return _confirm_change(transport, matches,
-                           "The Pocket Master did not confirm the parameter change")
+    def mismatch(chain: tuple[ModuleState, ...]) -> str:
+        updated = next(block for block in chain if block.name == name)
+        if updated.model_id != model_id or len(updated.parameters) != PARAMS_PER_MODULE:
+            raise PocketMasterError("The Pocket Master effect changed during the read")
+        actual = updated.parameters[index]
+        if isclose(actual, value, abs_tol=1e-4):
+            return ""
+        return f"{name} {model.name} · {param.label}: requested {value:g}, pedal reports {actual:g}"
+
+    return _confirm_live(transport, snapshot, mismatch)
 
 
 def read_stored_preset(transport: MidiTransport, slot: int) -> bytes:

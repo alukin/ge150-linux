@@ -22,6 +22,7 @@ def test_turning_another_knob_preserves_both_edits(monkeypatch: pytest.MonkeyPat
     assert [knob.raw for knob in page.knobs.values()] == [11, 21]
     page.knobs[0].setValue(10)
     assert page.pending == {("FX1", 0, 1): 21}
+    page.knob_timer.stop()
     page.close()
     app.processEvents()
 
@@ -58,7 +59,7 @@ def test_model_timeout_recovers_without_freezing_or_replaying(
     QTimer.singleShot(0, lambda: ticks.append(page.runner.busy))
     page.models.activated.emit(page.models.findText("Flanger"))
     deadline = monotonic() + 3
-    while page.runner.busy and monotonic() < deadline:
+    while (page.runner.busy or page.knob_timer.isActive()) and monotonic() < deadline:
         app.processEvents()
         sleep(0.005)
     assert ticks == [True]
@@ -66,4 +67,87 @@ def test_model_timeout_recovers_without_freezing_or_replaying(
     assert page.snapshot == after and page.models.currentText() == "Flanger"
     assert page.models.isEnabled() and page.knobs
     write.assert_called_once()
+    page.close()
+
+
+def test_live_knobs_recover_after_a_partial_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from time import monotonic, sleep
+
+    from ge150.pocket_master.protocol import PocketMasterError
+    from ge150.ui import pocket_master_page as ui
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(ui, "available_backends", lambda: [])
+    monkeypatch.setattr(ui, "open_usb", lambda: nullcontext(None))
+    page = PocketMasterPage()
+    block = ModuleState("FX2", True, 0x04000011, (10, 1, 50, 50, 0, 0, 0, 0))
+    drive = ModuleState("DRV", True, 0x0300002b, (10, 60, 50, 0, 0, 0, 0, 0))
+    before = Snapshot("2.2", (PresetName(0, "Test"),), 0, (drive, block))
+    after = replace(before, chain=(replace(drive, parameters=(11, *drive.parameters[1:])), block))
+    writes = []
+    def edit(device, name, model, index, value, snapshot):
+        writes.append((name, index, value))
+        if index == 0:
+            return after
+        raise PocketMasterError("Rate: requested 1.1, pedal reports 1")
+    monkeypatch.setattr(ui, "set_parameter", edit)
+    monkeypatch.setattr(ui, "read_snapshot", lambda _: after)
+    page._display(before)
+    for row, index in ((0, 0), (1, 1)):
+        page.chain.select(row)
+        knob = page.knobs[index]
+        knob.setValue(knob.raw + 1)
+    deadline = monotonic() + 3
+    while (page.runner.busy or page.knob_timer.isActive()) and monotonic() < deadline:
+        app.processEvents()
+        sleep(0.005)
+    assert writes == [("DRV", 0, 11), ("FX2", 1, 1.1)]
+    assert page.snapshot == after and page.models.isEnabled()
+    assert page.pending == {} and page.value.value() == 1
+    assert "pedal reports 1" in page.connection.text()
+    page.close()
+
+
+def test_drag_during_write_sends_latest_value_and_preserves_knob(monkeypatch):
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from threading import Event
+    from time import monotonic, sleep
+
+    from ge150.ui import pocket_master_page as ui
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(ui, "available_backends", lambda: [])
+    monkeypatch.setattr(ui, "open_usb", lambda: nullcontext(None))
+    page = PocketMasterPage()
+    drive = ModuleState("DRV", True, 0x0300002b, (10, 60, 50, 0, 0, 0, 0, 0))
+    before = Snapshot("2.2", (PresetName(0, "Test"),), 0, (drive,))
+    first = Event()
+    release = Event()
+    writes = []
+    def edit(device, name, model, index, value, snapshot):
+        writes.append(value)
+        first.set()
+        assert release.wait(2)
+        return replace(snapshot, chain=(replace(drive, parameters=(value, *drive.parameters[1:])),))
+    monkeypatch.setattr(ui, "set_parameter", edit)
+    page._display(before)
+    knob = page.knobs[0]
+    knob.setValue(11)
+    knob.setValue(12)
+    deadline = monotonic() + 3
+    while not first.is_set() and monotonic() < deadline:
+        app.processEvents()
+        sleep(0.005)
+    assert first.is_set() and knob.isEnabled()
+    knob.setValue(13)
+    knob.setValue(10)
+    release.set()
+    while (page.runner.busy or page.knob_timer.isActive()) and monotonic() < deadline:
+        app.processEvents()
+        sleep(0.005)
+    assert writes == [12, 10]
+    assert page.snapshot == before and page.knobs[0] is knob
     page.close()

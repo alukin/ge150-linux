@@ -154,9 +154,10 @@ def test_parameter_edit_waits_for_acknowledgement_and_checks_readback() -> None:
     midi = ScriptedMidi([
         *live_exchange(0, live_record(5)),
         (b"\x11\x48" + pack("<IIf", 0, 0, 6), reply(b"\x14\x08", b"\x00")),
-        *directory_exchange(), *live_exchange(0, live_record(6)),
+        (protocol.CURRENT, []), *live_exchange(0, live_record(6)),
     ])
-    snapshot = protocol.set_parameter(midi, "NR", 27, 0, 6, 0)
+    initial = protocol.Snapshot("2.2", (), 0, protocol._chain(live_record(5)))
+    snapshot = protocol.set_parameter(midi, "NR", 27, 0, 6, initial)
     assert snapshot.chain[0].parameters[0] == 6
     assert not midi.exchanges
 

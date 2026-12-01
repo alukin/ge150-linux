@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import TypeVar
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -157,12 +157,15 @@ class PocketMasterPage(QWidget):
         self.parameter.setAccessibleName(tr("Parámetro"))
         self.value = QDoubleSpinBox()
         self.value.setAccessibleName(tr("Valor"))
-        self.apply_button = QPushButton(tr("Aplicar en vivo"))
-        self.apply_button.clicked.connect(self._apply_parameter)
         self.parameter.currentIndexChanged.connect(self._show_parameter_value)
         self.chain.selected.connect(self._show_parameters)
         self.parameter_controls = QWidget()
         self.pending: dict[tuple[str, int, int], float] = {}
+        self.sending: dict[tuple[str, int, int], float] = {}
+        self.knob_timer = QTimer(self)
+        self.knob_timer.setSingleShot(True)
+        self.knob_timer.setInterval(60)
+        self.knob_timer.timeout.connect(self._send_knobs)
         self.knobs: dict[int, Knob] = {}
         self.dials = QGridLayout()
         self.value.valueChanged.connect(self._sync_knob)
@@ -173,7 +176,6 @@ class PocketMasterPage(QWidget):
         controls.setContentsMargins(0, 0, 0, 0)
         controls.addWidget(self.parameter, 1)
         controls.addWidget(self.value)
-        controls.addWidget(self.apply_button)
         self.parameter_controls.hide()
 
         right = QWidget()
@@ -225,7 +227,7 @@ class PocketMasterPage(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        if not self.runner.busy:
+        if not (self.runner.busy or self.pending or self.sending):
             if self._is_wireless():
                 self.connection.setText(tr("Conectando a Pocket Master por Bluetooth…"))
                 read = self._operation(read_snapshot)
@@ -248,12 +250,13 @@ class PocketMasterPage(QWidget):
         return partial(_with_connection, connect, operation)
 
     def _set_busy(self, busy: bool) -> None:
+        busy = busy or bool(self.pending or self.sending)
         self.refresh_button.setEnabled(not busy)
         self.connection_type.setEnabled(not busy)
         self.presets.setEnabled(not busy)
         self.chain.setEnabled(not busy)
         self.effect_controls.setEnabled(not busy)
-        self.parameter_controls.setEnabled(not busy)
+        self.parameter_controls.setEnabled(not self.runner.busy or bool(self.sending))
         self._update_preset_actions()
 
     def _selected_preset(self) -> PresetName | None:
@@ -263,7 +266,7 @@ class PocketMasterPage(QWidget):
     def _update_preset_actions(self) -> None:
         preset = self._selected_preset()
         snapshot = self.snapshot
-        ready = not self.runner.busy and snapshot is not None
+        ready = not (self.runner.busy or self.pending or self.sending) and snapshot is not None
         self.chat.send.setEnabled(ready and bool(self.chat.provider.count())
                                    and not self.ai_runner.busy)
         persistent = ready and not self._is_wireless()
@@ -411,9 +414,9 @@ class PocketMasterPage(QWidget):
             snapshot = self.snapshot
             self.connection.setText(tr("Cambiando el modelo de Pocket Master…"))
             self._edit(lambda transport: set_model(transport, module, target, snapshot),
-                       self._model_result)
+                       self._live_edit_result)
 
-    def _model_result(self, result: Snapshot | PocketMasterError) -> None:
+    def _live_edit_result(self, result: Snapshot | PocketMasterError) -> None:
         if isinstance(result, PocketMasterError):
             # The write may have succeeded even though its reply was lost.
             # Reopen the selected transport and reconcile without repeating it.
@@ -515,10 +518,14 @@ class PocketMasterPage(QWidget):
             module = self._selected_module()
             if module:
                 key = (module.name, module.model_id, param.index)
-                if abs(value - module.parameters[param.index]) < 1e-5:
+                baseline = self.sending.get(key, module.parameters[param.index])
+                if abs(value - baseline) < 1e-5:
                     self.pending.pop(key, None)
                 else:
                     self.pending[key] = value
+                if self.pending and not self.sending and not self.knob_timer.isActive():
+                    self.knob_timer.start()
+                self._set_busy(self.runner.busy)
 
     def _ask_ai(self) -> None:
         request = self.chat.prompt.toPlainText().strip()
@@ -560,32 +567,58 @@ class PocketMasterPage(QWidget):
                         if answer.move:
                             result = move_module(transport, result, *answer.move)
                         return result
-                    self._edit(apply, self._model_result)
+                    self._edit(apply, self._live_edit_result)
                 return
             if answer.module:
                 row = next(i for i, block in enumerate(snapshot.chain)
                            if block.name == answer.module)
-                self.chain.select(row)
-                self._show_parameters(selected_index=answer.parameter)
-                self.value.setValue(answer.value)
-                message += "\n" + tr("Pulsa Aplicar en vivo para probar el cambio.")
+                block = snapshot.chain[row]
+                model_info = get_model(block.name, block.model_id)
+                param = next(p for p in model_info.parameters if p.index == answer.parameter)
+                change = f"{block.name} · {param.label} → {answer.value}"
+                if QMessageBox.question(self, tr("Aplicar en vivo"), message + "\n" + change
+                                        ) == QMessageBox.StandardButton.Yes:
+                    self.chain.select(row)
+                    self._show_parameters(selected_index=answer.parameter)
+                    self.value.setValue(answer.value)
             self.chat.reply(message)
 
         self.ai_runner.run(generate, preview, self.chat.reply)
 
-    def _apply_parameter(self) -> None:
+    def _send_knobs(self) -> None:
         snapshot = self.snapshot
-        if snapshot is None or not self.pending:
+        if snapshot is None or not self.pending or self.runner.busy:
             return
-        changes = list(self.pending.items())
+        self.sending, self.pending = self.pending, {}
+        changes = list(self.sending.items())
 
         def operation(transport: MidiTransport) -> Snapshot:
             result = snapshot
             for (name, model, index), value in changes:
-                result = set_parameter(transport, name, model, index, value, snapshot.active_slot)
+                result = set_parameter(transport, name, model, index, value, result)
             return result
 
-        self._edit(operation, self._display)
+        def finished(result: Snapshot | PocketMasterError) -> None:
+            self.sending.clear()
+            if isinstance(result, PocketMasterError):
+                self.pending.clear()
+                self._live_edit_result(result)
+                return
+            if [(b.name, b.model_id) for b in snapshot.chain] != [
+                (b.name, b.model_id) for b in result.chain
+            ]:
+                self._display(result)
+            self.snapshot = result
+            module = self._selected_module()
+            if module:
+                self.gear.set_gear(*appearance(module))
+            for tile, block in zip(self.chain.tiles, result.chain, strict=True):
+                tile.view.set_gear(*appearance(block))
+            if self.pending:
+                self.knob_timer.start()
+            self._set_busy(False)
+
+        self._edit(operation, finished)
 
     def _clear_snapshot(self) -> None:
         self.pending.clear()

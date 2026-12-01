@@ -122,8 +122,8 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     monkeypatch.setattr(pocket_master_page, "open_usb", lambda: nullcontext(transport))
     monkeypatch.setattr(pocket_master_page, "read_usb_snapshot", lambda: snapshot)
 
-    def edit(device: object, name: str, model: int, index: int, value: int, slot: int) -> Snapshot:
-        assert (device, name, model, index, value, slot) == (transport, "NR", 27, 0, 6, 0)
+    def edit(device: object, name: str, model: int, index: int, value: int, s: Snapshot):
+        assert (device, name, model, index, value, s.active_slot) == (transport, "NR", 27, 0, 6, 0)
         return edited
 
     consent = []
@@ -152,8 +152,6 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     pocket.chat.prompt.setPlainText("Tighten the gate")
     pocket.chat.send.click()
     assert wait(lambda: "Gate preview" in pocket.chat.transcript.toPlainText())
-    assert pocket.snapshot == snapshot and pocket.value.value() == 6
-    pocket.apply_button.click()
     assert wait(lambda: pocket.snapshot == edited)
 
     pocket.presets.setCurrentRow(2)  # user heading, P01, P02
