@@ -61,6 +61,12 @@ def test_sync_populates_widgets(window: MainWindow) -> None:
     assert window.module_editor.model.count() == 8
 
 
+def test_single_device_tab_keeps_ge150_as_the_current_page(window: MainWindow) -> None:
+    assert window.device_tabs.count() == 1
+    assert window.device_tabs.currentWidget() is window.central
+    assert window.device_tabs.tabBar().isHidden()
+
+
 def test_english_catalog_translates_editor_widgets(request: pytest.FixtureRequest) -> None:
     set_language("en")
     request.addfinalizer(lambda: set_language("es"))

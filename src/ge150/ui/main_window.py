@@ -1,4 +1,4 @@
-"""Main window: preset list, signal chain, module editor, menus and status bar."""
+"""Device workspace and the controls for the MOOER GE150."""
 
 from __future__ import annotations
 
@@ -158,8 +158,12 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.assistant, tr("Asistente"))
         self.ai_host.proposed.connect(self._proposed)
         central_layout.addWidget(self.tabs, 1)
-        self.setCentralWidget(central)
         self.central = central
+        self.device_tabs = QTabWidget()
+        self.device_tabs.setDocumentMode(True)
+        self.device_tabs.setTabBarAutoHide(True)
+        self.device_tabs.addTab(self.central, "MOOER GE150")
+        self.setCentralWidget(self.device_tabs)
 
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(220)

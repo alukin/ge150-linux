@@ -49,10 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    set_language(args.language)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING)
+def _create_application(language: str) -> QApplication:
+    """Initialize Qt before opening a device connection."""
     # Before the QApplication exists: Qt registers the app ID with the desktop portal at
     # start-up, and setting it later makes a second registration that the portal rejects.
     QApplication.setApplicationName("GE150 Editor")
@@ -66,16 +64,24 @@ def main(argv: list[str] | None = None) -> int:
     # Qt WebEngine (TONE3000 tab) needs this before the QApplication exists.
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv[:1])
-    if args.language != DEFAULT_LANGUAGE:
+    if language != DEFAULT_LANGUAGE:
         # Qt supplies the translations for standard dialog buttons.
         qt_catalog = QTranslator(app)
         qt_directory = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-        if qt_catalog.load(f"qtbase_{args.language}", qt_directory):
+        if qt_catalog.load(f"qtbase_{language}", qt_directory):
             app.installTranslator(qt_catalog)
     scale.apply(app)  # may restart the process with a bigger interface (4K, 1440p)
     apply_theme(app)
     icon = resources.files("ge150.data").joinpath("ge150.svg")
     app.setWindowIcon(QIcon(str(icon)))
+    return app
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    set_language(args.language)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING)
+    app = _create_application(args.language)
     try:
         session = DeviceSession(_transport(args)).start()
     except TransportError as exc:
