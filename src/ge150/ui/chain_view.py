@@ -221,18 +221,19 @@ class ModuleTile(QFrame):
     toggled = Signal(int, bool)
     hovered = Signal(int, bool)
 
-    def __init__(self, index: int, parent: QWidget | None = None) -> None:
+    def __init__(self, index: int, parent: QWidget | None = None, *,
+                 label: str | None = None) -> None:
         super().__init__(parent)
         self.index = index
         self.setObjectName("moduleTile")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(tr("{name}: clic para editar", name=MODULES[index].name))
+        self.setToolTip(tr("{name}: clic para editar", name=label or MODULES[index].name))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 6, 6)
         layout.setSpacing(3)
         top = QHBoxLayout()
         top.setSpacing(4)
-        self.name = QLabel(SHORT[index])
+        self.name = QLabel(label or SHORT[index])
         self.name.setObjectName("tileName")
         self.power = LedButton()
         self.power.toggled.connect(lambda on: self.toggled.emit(self.index, on))
@@ -249,7 +250,7 @@ class ModuleTile(QFrame):
         self.exp_tag.hide()
         top.addWidget(self.exp_tag)
         self.tap: TapLed | None = None
-        if index == DELAY:
+        if label is None and index == DELAY:
             self.tap = TapLed()
             top.addWidget(self.tap)
         top.addStretch(1)

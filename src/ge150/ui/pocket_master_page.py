@@ -9,15 +9,13 @@ from math import isfinite
 from pathlib import Path
 from typing import TypeVar
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QShowEvent
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QCheckBox,
     QComboBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -27,13 +25,12 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from ge150.i18n import tr
+from ge150.model.catalog import Param
 from ge150.pocket_master.alsa import open_usb, read_usb_snapshot
 from ge150.pocket_master.assistant import Suggestion, suggest
 from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
@@ -52,7 +49,11 @@ from ge150.pocket_master.protocol import (
     set_module_enabled,
     set_parameter,
 )
-from ge150.services.tone_ai import BACKENDS, available_backends, make_backend
+from ge150.services.tone_ai import available_backends, make_backend
+from ge150.ui.gear_view import GearView
+from ge150.ui.knob import Knob
+from ge150.ui.pocket_chain import PocketChain, appearance
+from ge150.ui.pocket_chat import PocketChat
 from ge150.ui.worker import TaskRunner
 
 _Result = TypeVar("_Result")
@@ -125,17 +126,27 @@ class PocketMasterPage(QWidget):
         self.save_button = QPushButton(tr("Guardar preset activo…"))
         self.save_button.setEnabled(False)
         self.save_button.clicked.connect(self._save_active)
-        header = QHBoxLayout()
+        self.save_button.setObjectName("saveButton")
+        self.ai_button = QPushButton(tr("✦ IA"))
+        self.ai_button.setObjectName("aiButton")
+        self.ai_button.setCheckable(True)
+        self.ai_button.setToolTip(tr("Asistente de tono con IA (Ctrl+K)"))
+        shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        shortcut.activated.connect(self.ai_button.toggle)
+        header_bar = QFrame()
+        header_bar.setObjectName("headerBar")
+        header = QHBoxLayout(header_bar)
         header.addWidget(self.active, 1)
+        header.addWidget(self.ai_button)
         header.addWidget(self.save_button)
-        self.chain = QTableWidget(0, 3)
-        self.chain.setAccessibleName(tr("Cadena de efectos"))
-        self.chain.setHorizontalHeaderLabels([tr("Módulo"), tr("Estado"), tr("Modelo")])
-        self.chain.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.chain.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.chain.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.chain.verticalHeader().hide()
-        self.chain.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.chain = PocketChain()
+        self.chain.toggled.connect(self._set_enabled)
+        self.gear = GearView()
+        self.gear.hide()
+        self.gear_title = QLabel()
+        self.gear_title.setObjectName("presetName")
+        self.gear_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.parameter = QComboBox()
         self.parameter.setAccessibleName(tr("Parámetro"))
@@ -144,8 +155,10 @@ class PocketMasterPage(QWidget):
         self.apply_button = QPushButton(tr("Aplicar en vivo"))
         self.apply_button.clicked.connect(self._apply_parameter)
         self.parameter.currentIndexChanged.connect(self._show_parameter_value)
-        self.chain.currentCellChanged.connect(self._show_parameters)
+        self.chain.selected.connect(self._show_parameters)
         self.parameter_controls = QWidget()
+        self.knob: Knob | None = None
+        self.value.valueChanged.connect(self._sync_knob)
         controls = QHBoxLayout(self.parameter_controls)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.addWidget(self.parameter, 1)
@@ -156,39 +169,29 @@ class PocketMasterPage(QWidget):
         right = QWidget()
         detail = QVBoxLayout(right)
         detail.setContentsMargins(0, 0, 0, 0)
-        detail.addLayout(header)
-        detail.addWidget(self.chain)
+        detail.addWidget(self.gear_title)
+        detail.addWidget(self.gear, 1)
         detail.addWidget(self.parameter_controls)
         self.ai_runner = TaskRunner(self)
-        self.ai_prompt = QLineEdit()
-        self.ai_prompt.setPlaceholderText(tr("Pregunta sobre el sonido de este preset…"))
-        self.ai_provider = QComboBox()
-        for key in available_backends():
-            self.ai_provider.addItem(BACKENDS[key].name, key)
-        self.ask_button = QPushButton(tr("Preguntar a la IA"))
-        self.ask_button.clicked.connect(self._ask_ai)
-        self.ai_prompt.returnPressed.connect(self._ask_ai)
-        self.ai_reply = QLabel()
-        self.ai_reply.setTextFormat(Qt.TextFormat.PlainText)
-        self.ai_reply.setWordWrap(True)
-        ai_controls = QHBoxLayout()
-        ai_controls.addWidget(self.ai_prompt, 1)
-        ai_controls.addWidget(self.ai_provider)
-        ai_controls.addWidget(self.ask_button)
-        detail.addLayout(ai_controls)
-        detail.addWidget(self.ai_reply)
+        self.chat = PocketChat(available_backends())
+        self.chat.send.clicked.connect(self._ask_ai)
+        self.chat.prompt.submitted.connect(self._ask_ai)
+        self.ai_runner.busy_changed.connect(self.chat.set_busy)
         self.ai_runner.busy_changed.connect(self._update_preset_actions)
-        if not self.ai_provider.count():
-            self.ai_reply.setText(tr("Instala Codex o Claude Code para usar el asistente."))
+        self.ai_button.toggled.connect(self.chat.setVisible)
+        self.chat.hide()
         columns = QSplitter(Qt.Orientation.Horizontal)
         columns.addWidget(left)
         columns.addWidget(right)
-        columns.setSizes([300, 800])
+        columns.addWidget(self.chat)
+        columns.setSizes([260, 650, 360])
         columns.setStretchFactor(1, 1)
 
         layout = QVBoxLayout(self)
+        layout.addWidget(header_bar)
         layout.addLayout(toolbar)
-        layout.addWidget(columns)
+        layout.addWidget(columns, 1)
+        layout.addWidget(self.chain)
         self.runner.busy_changed.connect(self._set_busy)
         self.connection_type.currentIndexChanged.connect(self._connection_changed)
 
@@ -235,7 +238,7 @@ class PocketMasterPage(QWidget):
         preset = self._selected_preset()
         snapshot = self.snapshot
         ready = not self.runner.busy and snapshot is not None
-        self.ask_button.setEnabled(ready and bool(self.ai_provider.count())
+        self.chat.send.setEnabled(ready and bool(self.chat.provider.count())
                                    and not self.ai_runner.busy)
         persistent = ready and not self._is_wireless()
         selected = (
@@ -368,7 +371,7 @@ class PocketMasterPage(QWidget):
         self.runner.run(partial(_run, self._operation(operation)), finished, self._display_error)
 
     def _selected_module(self) -> ModuleState | None:
-        row = self.chain.currentRow()
+        row = self.chain.row
         if self.snapshot is None or not 0 <= row < len(self.snapshot.chain):
             return None
         return self.snapshot.chain[row]
@@ -376,10 +379,16 @@ class PocketMasterPage(QWidget):
     def _show_parameters(self, *_: int, selected_index: int | None = None) -> None:
         module = self._selected_module()
         model = get_model(module.name, module.model_id) if module is not None else None
+        self.gear.setVisible(module is not None)
+        if module:
+            self.gear.set_gear(*appearance(module))
+        self.gear_title.setText(self.gear.title if module else "")
+        self.gear.setToolTip(f"{module.name} · 0x{module.model_id:08X}" if module else "")
         self.parameter.clear()
         if model and module is not None and module.parameters:
             for param in model.parameters:
-                if isfinite(module.parameters[param.index]):
+                if (param.index < len(module.parameters)
+                        and isfinite(module.parameters[param.index])):
                     self.parameter.addItem(tr(param.label), param)
                     if param.index == selected_index:
                         self.parameter.setCurrentIndex(self.parameter.count() - 1)
@@ -388,35 +397,56 @@ class PocketMasterPage(QWidget):
     def _show_parameter_value(self) -> None:
         param: Parameter | None = self.parameter.currentData()
         module = self._selected_module()
+        if self.knob:
+            self.parameter_controls.layout().removeWidget(self.knob)
+            self.knob.hide()
+            self.knob.deleteLater()
+            self.knob = None
         if param is not None and module is not None:
+            dial = Param(tr(param.label), "number", param.minimum, param.maximum, word=param.index)
+            value = max(param.minimum, min(param.maximum, round(module.parameters[param.index])))
+            self.knob = Knob(dial, dial.to_raw(value))
+            self.knob.setAccessibleName(tr(param.label))
+            self.knob.raw_changed.connect(
+                lambda _, raw: self.value.setValue(int(dial.from_raw(raw))))
+            self.parameter_controls.layout().insertWidget(0, self.knob)
             self.value.setRange(param.minimum, param.maximum)
             self.value.setValue(round(module.parameters[param.index]))
 
+    def _sync_knob(self, value: int) -> None:
+        if self.knob:
+            self.knob.set_raw(self.knob.param.to_raw(value))
+
     def _ask_ai(self) -> None:
-        request = self.ai_prompt.text().strip()
+        request = self.chat.prompt.toPlainText().strip()
         snapshot = self.snapshot
-        if not request or snapshot is None or not self.ask_button.isEnabled():
+        if not request or snapshot is None or not self.chat.send.isEnabled():
             return
-        key = self.ai_provider.currentData()
-        model = str(QSettings("ge150", "editor").value(f"ai/{key}/model", ""))
-        self.ai_reply.setText(tr("Consultando al asistente…"))
+        key = self.chat.provider.currentData()
+        model, effort = self.chat.options.selection()
+        preset = snapshot.presets[snapshot.active_slot]
+        request = self.chat.begin(request, preset.slot + 1, preset.name)
+
+        def generate() -> Suggestion:
+            backend = make_backend(key, model)
+            backend.effort = effort
+            return suggest(backend, snapshot, request)
 
         def preview(answer: Suggestion) -> None:
             if self.snapshot is not snapshot or self.runner.busy:
-                self.ai_reply.setText(tr("El preset ha cambiado. Vuelve a preguntar."))
+                self.chat.reply(tr("El preset ha cambiado. Vuelve a preguntar."))
                 return
-            self.ai_reply.setText(answer.explanation)
+            message = answer.explanation
             if answer.module:
                 row = next(i for i, block in enumerate(snapshot.chain)
                            if block.name == answer.module)
-                self.chain.setCurrentCell(row, 0)
+                self.chain.select(row)
                 self._show_parameters(selected_index=answer.parameter)
                 self.value.setValue(answer.value)
-                self.ai_reply.setText(answer.explanation + "\n" + tr(
-                    "Pulsa Aplicar en vivo para probar el cambio."))
+                message += "\n" + tr("Pulsa Aplicar en vivo para probar el cambio.")
+            self.chat.reply(message)
 
-        self.ai_runner.run(lambda: suggest(make_backend(key, model), snapshot, request),
-                           preview, self.ai_reply.setText)
+        self.ai_runner.run(generate, preview, self.chat.reply)
 
     def _apply_parameter(self) -> None:
         module = self._selected_module()
@@ -434,7 +464,8 @@ class PocketMasterPage(QWidget):
         self.snapshot = None
         self.active.clear()
         self.presets.clear()
-        self.chain.setRowCount(0)
+        self.chain.display(())
+        self.chat.context.setText("Pocket Master")
         self.parameter_controls.hide()
         self._update_preset_actions()
 
@@ -454,6 +485,7 @@ class PocketMasterPage(QWidget):
         )
         self.connection.setText(tr(connection_label, version=result.firmware))
         preset = result.presets[result.active_slot]
+        self.chat.context.setText(f"{preset.label}  {preset.name}")
         self.active.setText(tr("Preset activo: {slot} {name}", slot=preset.label, name=preset.name))
         self.presets.clear()
         for entry in result.presets:
@@ -474,29 +506,9 @@ class PocketMasterPage(QWidget):
         self, result: Snapshot, previous_module: ModuleState | None,
         previous_param: Parameter | None,
     ) -> None:
-        self.chain.blockSignals(True)
-        self.chain.setRowCount(0)
-        self.chain.setRowCount(len(result.chain))
-        selected_row = 0
-        for row, module in enumerate(result.chain):
-            self.chain.setItem(row, 0, QTableWidgetItem(module.name))
-            model = get_model(module.name, module.model_id)
-            self.chain.setItem(row, 2, QTableWidgetItem(
-                model.name if model is not None else f"0x{module.model_id:08X}",
-            ))
-            if module.name == "Clone":
-                text = tr("Encendido") if module.enabled else tr("Apagado")
-                self.chain.setItem(row, 1, QTableWidgetItem(text))
-            else:
-                toggle = QCheckBox(tr("Encendido"))
-                toggle.setAccessibleName(f"{module.name}: {toggle.text()}")
-                toggle.setChecked(module.enabled)
-                toggle.toggled.connect(partial(self._set_enabled, module.name))
-                self.chain.setCellWidget(row, 1, toggle)
-            if previous_module is not None and previous_module.name == module.name:
-                selected_row = row
-        self.chain.setCurrentCell(selected_row, 0)
-        self.chain.blockSignals(False)
+        selected_row = next((i for i, block in enumerate(result.chain)
+                             if previous_module and block.name == previous_module.name), 0)
+        self.chain.display(result.chain, selected_row)
         self._show_parameters(selected_index=previous_param.index if previous_param else None)
 
     def _filter(self, text: str) -> None:

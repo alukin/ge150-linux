@@ -155,6 +155,7 @@ class Conversation:
 
 
 class Backend:
+    effort = ""
     name = ""
     command = ""
 
@@ -197,6 +198,8 @@ class ClaudeBackend(Backend):
                 system or "You design guitar patches and answer only with the schema."]
         if self.model:
             args += ["--model", self.model]
+        if self.effort:
+            args += ["--effort", self.effort]
         if web:  # variadic: the prompt goes on stdin
             args += ["--allowedTools", "WebSearch", "WebFetch"]
         with tempfile.TemporaryDirectory() as cwd:
@@ -231,6 +234,8 @@ class CodexBackend(Backend):
             out = Path(cwd) / "answer.json"
             args = [self.command, "exec", "--skip-git-repo-check", "--ephemeral",
                     "--sandbox", "read-only", "--output-schema", str(schema_file), "-o", str(out)]
+            if self.effort:
+                args += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
             if web:
                 args += ["-c", 'web_search="live"']
             if self.model:

@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -93,7 +94,7 @@ def test_pocket_master_tab_reads_independently_of_ge150(
     window.device_tabs.setCurrentWidget(pocket)
     assert wait(lambda: pocket.presets.count() == 102)  # 100 presets and two bank headings
     assert "P50 Tone 49" in pocket.active.text()
-    assert pocket.chain.item(0, 2).text() == "B-Man N"
+    assert pocket.chain.tiles[0].model.text() == "B-Man N"
     assert not window.menuBar().isVisible()
     assert all(not action.isEnabled() for action in window._ge150_shortcuts)
 
@@ -126,7 +127,6 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
         return edited
 
     consent = []
-
     def load(device: object, target: int, slot: int, discard: bytes | None) -> Snapshot:
         assert (device, target, slot) == (transport, 1, 0)
         consent.append(discard)
@@ -134,7 +134,6 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
             raise UnsavedPreset(b"unsaved live record")
         return replace(edited, active_slot=target)
 
-    from unittest.mock import Mock
     backend = Mock()
     backend.run.return_value = {"explanation": "Gate preview", "control": "NR/Threshold",
                                 "value": 6}
@@ -149,9 +148,10 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     window.device_tabs.setCurrentWidget(pocket)
     assert wait(lambda: pocket.value.value() == 5)
     assert [window.device_tabs.tabText(i) for i in range(2)] == ["GE150", "Pocket Master"]
-    pocket.ai_prompt.setText("Tighten the gate")
-    pocket.ask_button.click()
-    assert wait(lambda: "Gate preview" in pocket.ai_reply.text())
+    pocket.ai_button.click()
+    pocket.chat.prompt.setPlainText("Tighten the gate")
+    pocket.chat.send.click()
+    assert wait(lambda: "Gate preview" in pocket.chat.transcript.toPlainText())
     assert pocket.snapshot == snapshot and pocket.value.value() == 6
     pocket.apply_button.click()
     assert wait(lambda: pocket.snapshot == edited)

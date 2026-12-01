@@ -56,7 +56,7 @@ EXAMPLES = ("Tono de Slash en el solo de Sweet Child O' Mine",
 USER, AI, MUTED, ERROR = "#ff8a1f", "#7fd3ff", "#8b95a3", "#ff8a80"
 
 
-class _Prompt(QPlainTextEdit):
+class ChatPrompt(QPlainTextEdit):
     """Enter sends, Shift+Enter makes a new line."""
 
     submitted = Signal()
@@ -193,7 +193,7 @@ class AiChat(QWidget):
         chips.addWidget(self.guitar)
         chips.addStretch(1)
         box.addLayout(chips)
-        self.prompt = _Prompt()
+        self.prompt = ChatPrompt()
         self.prompt.setObjectName("aiPrompt")
         self.prompt.setPlaceholderText(tr("Describe el sonido…  (Enter envía, Shift+Enter salto)"))
         self.prompt.setFixedHeight(64)
