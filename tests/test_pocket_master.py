@@ -285,8 +285,9 @@ def test_fx2_flanger_and_mouse_reorder_match_captured_commands() -> None:
     capture = bytes.fromhex(
         "f0040500010000000e01010407000600000000000000060000000000000101000000000004f7")
     midi = ScriptedMidi([*live_exchange(0, before), (protocol._decode(capture)[2], []),
-                         *directory_exchange(), *live_exchange(0, after)])
-    result = protocol.set_model(midi, protocol._chain(before)[6], flanger, 0)
+                         (protocol.CURRENT, []), *live_exchange(0, after)])
+    initial = protocol.Snapshot("2.2.1", (), 0, protocol._chain(before))
+    result = protocol.set_model(midi, initial.chain[6], flanger, initial)
     assert result.chain[6].model_id == flanger
     distance = protocol.drop_distance(result.chain, "FX2", "AMP", False)
     order = bytes([0, 1, 6, 2, 3, 4, 5, 7, 8, 9])

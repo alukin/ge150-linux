@@ -525,5 +525,8 @@
   "Pulsa Aplicar en vivo para probar el cambio.": "Натисніть «Застосувати наживо», щоб перевірити зміну.",
   "Mover antes": "Перемістити раніше",
   "Mover después": "Перемістити пізніше",
-  "El GE150 tiene un orden fijo. Selecciona un módulo para cambiar su modelo.": "GE150 має фіксований порядок ефектів. Виберіть модуль, щоб змінити його модель."
+  "El GE150 tiene un orden fijo. Selecciona un módulo para cambiar su modelo.": "GE150 має фіксований порядок ефектів. Виберіть модуль, щоб змінити його модель.",
+  "Cambiando el modelo de Pocket Master…": "Зміна моделі ефекту Pocket Master…",
+  "Volviendo a leer Pocket Master…": "Повторне підключення до Pocket Master…",
+  "Estado actualizado después del error: {reason}": "Стан педалі оновлено після помилки: {reason}"
 }

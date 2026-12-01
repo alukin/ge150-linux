@@ -522,5 +522,8 @@
   "Pulsa Aplicar en vivo para probar el cambio.": "Press Apply live to try the change.",
   "Mover antes": "Move earlier",
   "Mover después": "Move later",
-  "El GE150 tiene un orden fijo. Selecciona un módulo para cambiar su modelo.": "The GE150 has a fixed chain order. Select a module to change its model."
+  "El GE150 tiene un orden fijo. Selecciona un módulo para cambiar su modelo.": "The GE150 has a fixed chain order. Select a module to change its model.",
+  "Cambiando el modelo de Pocket Master…": "Switching Pocket Master effect model…",
+  "Volviendo a leer Pocket Master…": "Reconnecting to read the Pocket Master…",
+  "Estado actualizado después del error: {reason}": "Pedal state refreshed after error: {reason}"
 }

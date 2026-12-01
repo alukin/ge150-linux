@@ -7,7 +7,7 @@ Interoperability Guide at https://github.com/klotznick/pocket-master-interoperab
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isclose
 from struct import pack, unpack
 from time import monotonic, sleep
@@ -31,6 +31,10 @@ PARAMS_PER_MODULE = 8
 
 class PocketMasterError(Exception):
     """A connection or protocol error specific to the Pocket Master."""
+
+
+class ReadTimeout(PocketMasterError):
+    """The pedal did not complete a read within the response window."""
 
 
 class UnsavedPreset(PocketMasterError):
@@ -131,7 +135,7 @@ def _read(
         fragments.append(body)
         if len(fragments) == expected_count:
             return b"".join(fragments)[len(field):]
-    raise PocketMasterError("Timed out reading the Pocket Master")
+    raise ReadTimeout("Timed out reading the Pocket Master")
 
 
 def _tlv(data: bytes) -> Iterator[tuple[int, bytes]]:
@@ -282,11 +286,13 @@ def set_module_enabled(
                            "The Pocket Master did not confirm the effect change")
 
 
-def set_model(transport: MidiTransport, block: ModuleState, target: int, slot: int) -> Snapshot:
+def set_model(
+    transport: MidiTransport, block: ModuleState, target: int, snapshot: Snapshot,
+) -> Snapshot:
     if target not in model_choices(block.name):
         raise PocketMasterError("Unsupported Pocket Master effect model")
     active, live = _read_live(transport)
-    if active != slot or block not in _chain(live):
+    if active != snapshot.active_slot or block not in _chain(live):
         raise PocketMasterError("The Pocket Master effect changed. Refresh and try again.")
     index = MODULE_NAMES.index(block.name)
     if block.model_id != target:
@@ -294,9 +300,25 @@ def set_model(transport: MidiTransport, block: ModuleState, target: int, slot: i
         fields = (index, target) if (block.name, target) == ("DRV", 0x03000000) else (
             index, index, target)
         _send_change(transport, b"\x11\x47" + pack("<" + "I" * len(fields), *fields))
-    return _confirm_change(transport, lambda active, chain: active == slot and any(
-        m.name == block.name and m.model_id == target for m in chain),
-        "The Pocket Master did not confirm the model change")
+
+    # Loading a DSP model may interrupt the first read. Retry reads only. The
+    # directory and firmware cannot change as a consequence of this live edit.
+    deadline = monotonic() + 5
+    while True:
+        try:
+            slot, body = _read_live(transport)
+        except ReadTimeout:
+            if monotonic() >= deadline:
+                raise
+        else:
+            if slot != active:
+                raise PocketMasterError("The active Pocket Master preset changed during the read")
+            chain = _chain(body)
+            if any(m.name == block.name and m.model_id == target for m in chain):
+                return replace(snapshot, chain=chain)
+            if monotonic() >= deadline:
+                raise PocketMasterError("The Pocket Master did not confirm the model change")
+        sleep(0.08)
 
 
 _FIXED = ("DRV", "AMP", "IR", "EQ")

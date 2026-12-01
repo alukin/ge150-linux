@@ -408,8 +408,25 @@ class PocketMasterPage(QWidget):
         module = self._selected_module()
         target = self.models.itemData(row)
         if self.snapshot and module and target is not None and target != module.model_id:
-            slot = self.snapshot.active_slot
-            self._edit(lambda transport: set_model(transport, module, target, slot), self._display)
+            snapshot = self.snapshot
+            self.connection.setText(tr("Cambiando el modelo de Pocket Master…"))
+            self._edit(lambda transport: set_model(transport, module, target, snapshot),
+                       self._model_result)
+
+    def _model_result(self, result: Snapshot | PocketMasterError) -> None:
+        if isinstance(result, PocketMasterError):
+            # The write may have succeeded even though its reply was lost.
+            # Reopen the selected transport and reconcile without repeating it.
+            self.connection.setText(tr("Volviendo a leer Pocket Master…"))
+            def recovered(state: Snapshot | PocketMasterError) -> None:
+                self._display(state)
+                if isinstance(state, Snapshot):
+                    self.connection.setText(tr("Estado actualizado después del error: {reason}",
+                                               reason=str(result)))
+            self.runner.run(partial(_run, self._operation(read_snapshot)),
+                            recovered, self._display_error)
+        else:
+            self._display(result)
 
     def _move_module(self, direction: int) -> None:
         module = self._selected_module()
@@ -539,11 +556,11 @@ class PocketMasterPage(QWidget):
                         if answer.model_change:
                             name, number = answer.model_change
                             block = next(m for m in result.chain if m.name == name)
-                            result = set_model(transport, block, number, result.active_slot)
+                            result = set_model(transport, block, number, result)
                         if answer.move:
                             result = move_module(transport, result, *answer.move)
                         return result
-                    self._edit(apply, self._display)
+                    self._edit(apply, self._model_result)
                 return
             if answer.module:
                 row = next(i for i, block in enumerate(snapshot.chain)
