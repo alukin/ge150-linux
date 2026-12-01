@@ -28,6 +28,7 @@ dependencies = []
 usb = ["pyusb>=1.2"]
 gui = ["PySide6>=6.5", "markdown-it-py>=3"]
 pocket = ["alsa-midi>=1.0.4"]
+bluetooth = ["bleak>=3.1"]
 ai = ["mcp>=2.3,<3"]
 dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
 
@@ -67,7 +68,7 @@ mypy_path = "src"
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["usb", "usb.*", "alsa_midi"]
+module = ["usb", "usb.*", "alsa_midi", "bleak", "bleak.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

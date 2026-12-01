@@ -183,6 +183,17 @@ def test_pocket_master_save_and_restore_use_explicit_destinations(
     pocket.restore_button.click()  # P02
     assert wait(lambda: not pocket.runner.busy and commands[-1] == (1, Path("backup.zip")))
 
+    wireless = replace(snapshot, firmware="9.9.9")
+    monkeypatch.setattr(pocket_master_page.BluetoothLink, "open", lambda _: nullcontext(object()))
+    monkeypatch.setattr(pocket_master_page, "read_snapshot", lambda _: wireless)
+    pocket.connection_type.setCurrentIndex(1)
+    assert wait(lambda: pocket.snapshot is wireless)
+    assert "Bluetooth" in pocket.connection.text()
+    assert pocket.backup_button.isEnabled()
+    assert not pocket.save_button.isEnabled() and not pocket.restore_button.isEnabled()
+    pocket.connection_type.setCurrentIndex(0)
+    assert wait(lambda: pocket.snapshot is snapshot and pocket.save_button.isEnabled())
+
 
 def test_english_catalog_translates_editor_widgets(request: pytest.FixtureRequest) -> None:
     set_language("en")

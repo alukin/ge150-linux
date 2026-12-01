@@ -9,6 +9,7 @@ from zipfile import ZipFile
 import pytest
 
 from ge150.pocket_master import backups, protocol, prst
+from ge150.pocket_master.bluetooth import _midi_frame
 
 
 def frame(index: int, count: int, fragment: bytes) -> bytes:
@@ -17,9 +18,9 @@ def frame(index: int, count: int, fragment: bytes) -> bytes:
     return b"\xf0" + bytes(int(nibble, 16) for nibble in record.hex()) + b"\xf7"
 
 
-def reply(field: bytes, data: bytes) -> list[bytes]:
+def reply(field: bytes, data: bytes, chunk_size: int = 19) -> list[bytes]:
     message = field + data
-    fragments = [message[i:i + 19] for i in range(0, len(message), 19)]
+    fragments = [message[i:i + chunk_size] for i in range(0, len(message), chunk_size)]
     return [frame(index, len(fragments), fragment) for index, fragment in enumerate(fragments)]
 
 
@@ -91,6 +92,17 @@ def test_incomplete_and_corrupt_multipart_replies_are_rejected() -> None:
     corrupted = ScriptedMidi([(protocol.DIRECTORY, [bytes(altered)])])
     with pytest.raises(protocol.PocketMasterError, match="checksum"):
         protocol._read(corrupted, protocol.DIRECTORY)
+
+
+def test_bluetooth_framing_and_model_identity() -> None:
+    record = tlv(0x00FF, tlv(0x0002, b"\x0AEMQ")) + tlv(0x02, bytes(140))
+    frames = reply(protocol.LIVE, record, chunk_size=100)
+    assert _midi_frame(b"") is None
+    assert _midi_frame(b"\x80\x80" + frames[0]) == frames[0]
+    protocol.require_pocket_master(ScriptedMidi([(protocol.LIVE, frames)]))
+    wrong = reply(protocol.LIVE, tlv(0x00FF, tlv(0x0002, b"\x1EEMQ")))
+    with pytest.raises(protocol.PocketMasterError, match="did not identify"):
+        protocol.require_pocket_master(ScriptedMidi([(protocol.LIVE, wrong)]))
 
 
 def live_record(threshold: float = 5, enabled: int = 0) -> bytes:

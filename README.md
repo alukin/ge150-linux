@@ -204,6 +204,12 @@ Para habilitar el acceso MIDI en una instalación desde este repositorio, instal
 `pip install '.[gui,pocket]'` en el entorno virtual del editor. En Linux se necesita
 también `libasound` y acceso al secuenciador ALSA (`/dev/snd/seq`).
 
+Para usar MIDI inalámbrico, instala `pip install '.[gui,pocket,bluetooth]'`, enciende
+Bluetooth en la pedalera y elige **Bluetooth** en la pestaña Pocket Master. La app busca
+**Pocket Master BLE** y usa la conexión para leer presets, cambiar el sonido en vivo y
+crear backups. Si se pierde la conexión, **Volver a leer la pedalera** vuelve a conectar
+y lee el preset activo. Para guardar en una ranura o restaurarla, elige **USB**.
+
 El inglés cubre el editor principal, la cadena de efectos, el pedal de expresión, los ajustes,
 las IR de usuario, las ventanas de información, la interfaz del asistente y los controles y
 diálogos de TONE3000. El catálogo web y las descripciones proceden de TONE3000.

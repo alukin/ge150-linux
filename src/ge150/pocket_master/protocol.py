@@ -73,6 +73,14 @@ class Snapshot:
     chain: tuple[ModuleState, ...]
 
 
+def require_pocket_master(transport: MidiTransport) -> None:
+    """Check the hardware model because some Sonicake pedals share a Bluetooth name."""
+    sections = dict(_tlv(_read(transport, LIVE)))
+    identity = dict(_tlv(sections.get(0x00FF, b""))).get(0x0002)
+    if identity != b"\x0AEMQ":
+        raise PocketMasterError("The Bluetooth device did not identify as a Pocket Master")
+
+
 def _encode(field: bytes, count: int = 1, index: int = 0) -> bytes:
     body = bytes((count, index, len(field))) + field
     record = bytes((_crc8(body),)) + body
@@ -89,7 +97,7 @@ def _decode(message: bytes) -> tuple[int, int, bytes]:
     checksum, count, index, size = record[:4]
     body = record[4:]
     if (checksum != _crc8(record[1:]) or index >= count
-            or size != len(body) or not 1 <= size <= MAX_FRAGMENT_SIZE):
+            or size != len(body) or size == 0):
         raise PocketMasterError("Invalid Pocket Master SysEx checksum or fragment")
     return count, index, body
 
@@ -116,8 +124,10 @@ def _read(
             continue
         if count != expected_count or index != len(fragments):
             raise PocketMasterError("Out-of-order Pocket Master reply")
-        if index < count - 1 and len(body) != MAX_FRAGMENT_SIZE:
-            raise PocketMasterError("Short Pocket Master reply fragment")
+        if fragments:
+            size = len(fragments[0])
+            if len(body) > size or (index < count - 1 and len(body) != size):
+                raise PocketMasterError("Inconsistent Pocket Master reply fragment size")
         fragments.append(body)
         if len(fragments) == expected_count:
             return b"".join(fragments)[len(field):]

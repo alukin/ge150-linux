@@ -1,8 +1,9 @@
-"""Preset browsing and live controls for a USB-connected Pocket Master."""
+"""Preset browsing and live controls for a Sonicake Pocket Master."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from functools import partial
 from math import isfinite
 from pathlib import Path
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
 from ge150.i18n import tr
 from ge150.pocket_master.alsa import open_usb, read_usb_snapshot
 from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
+from ge150.pocket_master.bluetooth import BluetoothLink
 from ge150.pocket_master.catalog import Parameter, get_model
 from ge150.pocket_master.protocol import (
     USER_PRESET_COUNT,
@@ -44,6 +46,7 @@ from ge150.pocket_master.protocol import (
     PresetName,
     Snapshot,
     UnsavedPreset,
+    read_snapshot,
     select_preset,
     set_module_enabled,
     set_parameter,
@@ -60,8 +63,11 @@ def _run(operation: Callable[[], _Result]) -> _Result | PocketMasterError:
         return exc
 
 
-def _with_usb(operation: Callable[[MidiTransport], _Result]) -> _Result:
-    with open_usb() as transport:
+def _with_connection(
+    connect: Callable[[], AbstractContextManager[MidiTransport]],
+    operation: Callable[[MidiTransport], _Result],
+) -> _Result:
+    with connect() as transport:
         return operation(transport)
 
 
@@ -69,6 +75,7 @@ class PocketMasterPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.runner = TaskRunner(self)
+        self._bluetooth = BluetoothLink()
         self.snapshot: Snapshot | None = None
         self.connection = QLabel()
         self.connection.setTextFormat(Qt.TextFormat.PlainText)
@@ -78,8 +85,13 @@ class PocketMasterPage(QWidget):
         self.backup_button = QPushButton(tr("Respaldar presets de usuario…"))
         self.backup_button.clicked.connect(self._backup_presets)
         self.backup_button.setEnabled(False)
+        self.connection_type = QComboBox()
+        self.connection_type.setAccessibleName(tr("Conexión de Pocket Master"))
+        self.connection_type.addItem("USB", False)
+        self.connection_type.addItem("Bluetooth", True)
         toolbar = QHBoxLayout()
         toolbar.addWidget(self.connection, 1)
+        toolbar.addWidget(self.connection_type)
         toolbar.addWidget(self.backup_button)
         toolbar.addWidget(self.refresh_button)
 
@@ -155,6 +167,7 @@ class PocketMasterPage(QWidget):
         layout.addLayout(toolbar)
         layout.addWidget(columns)
         self.runner.busy_changed.connect(self._set_busy)
+        self.connection_type.currentIndexChanged.connect(self._connection_changed)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -162,11 +175,30 @@ class PocketMasterPage(QWidget):
 
     def refresh(self) -> None:
         if not self.runner.busy:
-            self.connection.setText(tr("Leyendo Pocket Master por USB…"))
-            self.runner.run(partial(_run, read_usb_snapshot), self._display, self._display_error)
+            if self._is_wireless():
+                self.connection.setText(tr("Conectando a Pocket Master por Bluetooth…"))
+                read = self._operation(read_snapshot)
+            else:
+                self.connection.setText(tr("Leyendo Pocket Master por USB…"))
+                read = read_usb_snapshot
+            self.runner.run(partial(_run, read), self._display, self._display_error)
+
+    def _is_wireless(self) -> bool:
+        return bool(self.connection_type.currentData())
+
+    def _connection_changed(self) -> None:
+        if self._is_wireless():
+            self._bluetooth = BluetoothLink()
+        self._clear_snapshot()
+        self.refresh()
+
+    def _operation(self, operation: Callable[[MidiTransport], _Result]) -> Callable[[], _Result]:
+        connect = self._bluetooth.open if self._is_wireless() else open_usb
+        return partial(_with_connection, connect, operation)
 
     def _set_busy(self, busy: bool) -> None:
         self.refresh_button.setEnabled(not busy)
+        self.connection_type.setEnabled(not busy)
         self.presets.setEnabled(not busy)
         self.chain.setEnabled(not busy)
         self.parameter_controls.setEnabled(not busy)
@@ -180,6 +212,7 @@ class PocketMasterPage(QWidget):
         preset = self._selected_preset()
         snapshot = self.snapshot
         ready = not self.runner.busy and snapshot is not None
+        persistent = ready and not self._is_wireless()
         selected = (
             preset if preset is not None and not self.presets.currentItem().isHidden() else None
         )
@@ -188,11 +221,14 @@ class PocketMasterPage(QWidget):
             and selected.slot != snapshot.active_slot,
         )
         self.restore_button.setEnabled(
-            ready and selected is not None and selected.slot < USER_PRESET_COUNT,
+            persistent and selected is not None and selected.slot < USER_PRESET_COUNT,
         )
         self.save_button.setEnabled(
-            ready and snapshot is not None and snapshot.active_slot < USER_PRESET_COUNT,
+            persistent and snapshot is not None and snapshot.active_slot < USER_PRESET_COUNT,
         )
+        hint = tr("Usa USB para guardar o restaurar presets.") if self._is_wireless() else ""
+        self.restore_button.setToolTip(hint)
+        self.save_button.setToolTip(hint)
         self.backup_button.setEnabled(ready)
 
     def _load_selected(self) -> None:
@@ -223,7 +259,7 @@ class PocketMasterPage(QWidget):
         finished: Callable[[Snapshot | PocketMasterError], None],
     ) -> None:
         if not self.runner.busy:
-            self.runner.run(partial(_run, partial(_with_usb, operation)),
+            self.runner.run(partial(_run, self._operation(operation)),
                             finished, self._display_error)
 
     def _set_enabled(self, name: str, enabled: bool) -> None:
@@ -243,7 +279,7 @@ class PocketMasterPage(QWidget):
         path = Path(dialog.selectedFiles()[0])
         self.connection.setText(tr("Respaldando los presets de usuario de Pocket Master…"))
         self.runner.run(
-            partial(_with_usb, lambda transport: backup_user_presets(transport, path)),
+            self._operation(lambda transport: backup_user_presets(transport, path)),
             lambda _: self.connection.setText(tr("Backup guardado en {path}", path=path)),
             self._storage_error,
         )
@@ -289,7 +325,7 @@ class PocketMasterPage(QWidget):
         self, preset: PresetName,
         operation: Callable[[MidiTransport], tuple[Snapshot, Path | None]],
     ) -> None:
-        if self.runner.busy:
+        if self.runner.busy or self._is_wireless():
             return
 
         def finished(result: tuple[Snapshot, Path | None] | PocketMasterError) -> None:
@@ -304,7 +340,7 @@ class PocketMasterPage(QWidget):
             self.connection.setText(message)
 
         self.connection.setText(tr("Guardando preset en {slot}…", slot=preset.label))
-        self.runner.run(partial(_run, partial(_with_usb, operation)), finished, self._display_error)
+        self.runner.run(partial(_run, self._operation(operation)), finished, self._display_error)
 
     def _selected_module(self) -> ModuleState | None:
         row = self.chain.currentRow()
@@ -343,13 +379,16 @@ class PocketMasterPage(QWidget):
 
             self._edit(operation, self._display)
 
-    def _display_error(self, message: str) -> None:
+    def _clear_snapshot(self) -> None:
         self.snapshot = None
         self.active.clear()
         self.presets.clear()
         self.chain.setRowCount(0)
         self.parameter_controls.hide()
         self._update_preset_actions()
+
+    def _display_error(self, message: str) -> None:
+        self._clear_snapshot()
         self.connection.setText(tr("Pocket Master no disponible. {reason}", reason=message))
 
     def _display(self, result: Snapshot | PocketMasterError) -> None:
@@ -359,7 +398,10 @@ class PocketMasterPage(QWidget):
         previous_module = self._selected_module()
         previous_param: Parameter | None = self.parameter.currentData()
         self.snapshot = result
-        self.connection.setText(tr("USB · Firmware {version}", version=result.firmware))
+        connection_label = (
+            "Bluetooth · Firmware {version}" if self._is_wireless() else "USB · Firmware {version}"
+        )
+        self.connection.setText(tr(connection_label, version=result.firmware))
         preset = result.presets[result.active_slot]
         self.active.setText(tr("Preset activo: {slot} {name}", slot=preset.label, name=preset.name))
         self.presets.clear()
