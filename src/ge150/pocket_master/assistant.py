@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import dataclass
-from math import isfinite
 
 from ge150.pocket_master.catalog import get_model
 from ge150.pocket_master.protocol import Snapshot
@@ -25,7 +24,7 @@ def suggest(backend: Backend, snapshot: Snapshot, request: str) -> Suggestion:
         chain.append((block.name, model.name if model else hex(block.model_id), block.enabled))
         if model:
             for param in model.parameters:
-                if param.index < len(block.parameters) and isfinite(block.parameters[param.index]):
+                if param.readable(block.parameters):
                     key = f"{block.name}/{param.label}"
                     controls[key] = (block.name, param, block.parameters[param.index])
     schema = {

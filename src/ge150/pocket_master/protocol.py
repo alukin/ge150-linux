@@ -283,7 +283,7 @@ def set_module_enabled(
 
 
 def set_parameter(
-    transport: MidiTransport, name: str, model_id: int, index: int, value: int,
+    transport: MidiTransport, name: str, model_id: int, index: int, value: float,
     expected_slot: int,
 ) -> Snapshot:
     model = get_model(name, model_id)

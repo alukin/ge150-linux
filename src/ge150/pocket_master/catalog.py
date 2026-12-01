@@ -1,19 +1,28 @@
 """Parameter ranges for supported Pocket Master models.
 
 Model identifiers and ranges were checked against SonicMaster's published effect
-and command tables and the Pocket Master Interoperability Guide. Only parameters
-with known integer bounds are exposed here.
+and command tables and the Pocket Master Interoperability Guide. Model IDs are the little-endian
+IDs from effect selection messages.
 """
 
+import json
 from dataclasses import dataclass
+from functools import cache
+from importlib import resources
 
 
 @dataclass(frozen=True)
 class Parameter:
     index: int
     label: str
-    minimum: int = 0
-    maximum: int = 100
+    minimum: float = 0
+    maximum: float = 100
+    step: float = 1
+
+    def readable(self, values: tuple[float, ...]) -> bool:
+        # Some stored Phaser presets return 50 for the documented boolean Sync field.
+        return (self.index < len(values)
+                and self.minimum - 1e-5 <= values[self.index] <= self.maximum + 1e-5)
 
 
 @dataclass(frozen=True)
@@ -22,43 +31,15 @@ class Model:
     parameters: tuple[Parameter, ...]
 
 
-def _levels(*labels: str) -> tuple[Parameter, ...]:
-    return tuple(Parameter(index, label) for index, label in enumerate(labels) if label)
-
-
-def _eq(name: str, *bands: str) -> Model:
-    params = tuple(Parameter(index, band, -50, 50) for index, band in enumerate(bands))
-    return Model(name, (*params, Parameter(len(bands), "Level")))
-
-
-_FX_MODELS = {
-    0: Model("COMP 1", _levels("Sustain", "Level")),
-    1: Model("COMP 2", _levels("Sustain", "Attack", "Level", "Clip")),
-    0x0100000F: Model("Touch Wah", _levels("Sense", "Range", "Q", "Mix")),
-    0x0000001A: Model("Boost", _levels("Gain")),
-}
-_MODELS = {
-    "NR": {27: Model("Noise Gate", _levels("Threshold"))},
-    "FX1": _FX_MODELS,
-    "FX2": _FX_MODELS,
-    "DRV": {
-        0x03000000: Model("Scream", _levels("Gain", "Tone", "Level")),
-        0x03000040: Model("Bass Drive", _levels("Gain", "Blend", "Level", "Bass", "Treble")),
-    },
-    "AMP": {
-        0x07000003: Model("B-Man N", _levels("Gain", "Presence", "Level", "Bass", "Mid", "Treble")),
-        0x07000004: Model("Dark Twin", _levels("Gain", "Level", "Bass", "Mid", "Treble")),
-        0x07000073: Model("A BassVT", _levels("Gain", "Bass", "Mid", "", "Treble", "Level")),
-        0x07000075: Model("Voks Bass", _levels("Level", "Bass", "Treble")),
-        0x07000077: Model("Calif Bass", _levels("Gain", "", "Level", "Bass", "Mid", "Treble")),
-    },
-    "EQ": {
-        0x01000035: _eq("GT EQ 1", "125 Hz", "400 Hz", "800 Hz", "1.6 kHz", "4 kHz"),
-        0x01000036: _eq("GT EQ 2", "100 Hz", "500 Hz", "1 kHz", "3 kHz", "6 kHz"),
-        0x0100003A: _eq("Bass EQ", "50 Hz", "120 Hz", "400 Hz", "800 Hz", "4.5 kHz"),
-    },
-}
+@cache
+def _models() -> dict[str, dict[int, Model]]:
+    data = resources.files("ge150.data").joinpath("pocket_models.json").read_text()
+    return {
+        module: {int(key, 16): Model(name, tuple(Parameter(*p) for p in params))
+                 for key, (name, params) in entries.items()}
+        for module, entries in json.loads(data).items()
+    }
 
 
 def get_model(module: str, model_id: int) -> Model | None:
-    return _MODELS.get(module, {}).get(model_id)
+    return _models().get(module, {}).get(model_id)

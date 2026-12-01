@@ -1,6 +1,5 @@
 """Pocket Master signal chain using the editor's illustrated module tiles."""
 
-from math import isfinite
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QWidget
@@ -25,9 +24,10 @@ def appearance(block: ModuleState) -> tuple[Gear, str, list[KnobState], bool]:
     title = model.name if model else block.name
     kind, body = _APPEARANCE.get(block.name, ("micro", "#54585d"))
     knobs = [
-        KnobState(p.label, (v - p.minimum) / (p.maximum - p.minimum), f"{v:g}")
+        KnobState(p.label, (block.parameters[p.index] - p.minimum) / (p.maximum - p.minimum),
+                  f"{block.parameters[p.index]:g}")
         for p in (model.parameters if model else ())
-        if p.index < len(block.parameters) and isfinite(v := block.parameters[p.index])
+        if p.readable(block.parameters)
     ]
     gear = Gear(f"pocket-{block.name}-{block.model_id:08x}", title, kind, body)
     return gear, title, knobs, block.enabled

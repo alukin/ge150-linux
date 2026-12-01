@@ -157,7 +157,7 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     assert wait(lambda: pocket.snapshot == edited)
 
     pocket.presets.setCurrentRow(2)  # user heading, P01, P02
-    pocket.load_button.click()
+    pocket.presets.itemClicked.emit(pocket.presets.currentItem())
     assert wait(lambda: consent == [None, b"unsaved live record"])
     assert wait(lambda: "P02 Tone 1" in pocket.active.text())
 

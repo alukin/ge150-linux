@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from functools import partial
-from math import isfinite
 from pathlib import Path
 from typing import TypeVar
 
@@ -13,8 +12,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -23,7 +24,6 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -105,6 +105,7 @@ class PocketMasterPage(QWidget):
         self.presets.setAccessibleName(tr("Presets"))
         self.search.textChanged.connect(self._filter)
         self.presets.currentItemChanged.connect(self._update_preset_actions)
+        self.presets.itemClicked.connect(self._load_selected)
         self.presets.itemActivated.connect(self._load_selected)
         self.load_button = QPushButton(tr("Cargar preset"))
         self.load_button.setEnabled(False)
@@ -150,16 +151,21 @@ class PocketMasterPage(QWidget):
 
         self.parameter = QComboBox()
         self.parameter.setAccessibleName(tr("Parámetro"))
-        self.value = QSpinBox()
+        self.value = QDoubleSpinBox()
         self.value.setAccessibleName(tr("Valor"))
         self.apply_button = QPushButton(tr("Aplicar en vivo"))
         self.apply_button.clicked.connect(self._apply_parameter)
         self.parameter.currentIndexChanged.connect(self._show_parameter_value)
         self.chain.selected.connect(self._show_parameters)
         self.parameter_controls = QWidget()
-        self.knob: Knob | None = None
+        self.pending: dict[tuple[str, int, int], float] = {}
+        self.knobs: dict[int, Knob] = {}
+        self.dials = QGridLayout()
         self.value.valueChanged.connect(self._sync_knob)
-        controls = QHBoxLayout(self.parameter_controls)
+        group = QVBoxLayout(self.parameter_controls)
+        group.addLayout(self.dials)
+        controls = QHBoxLayout()
+        group.addLayout(controls)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.addWidget(self.parameter, 1)
         controls.addWidget(self.value)
@@ -277,6 +283,8 @@ class PocketMasterPage(QWidget):
                 )
                 if answer == QMessageBox.StandardButton.Yes:
                     self._load(preset, expected_slot, result.live)
+                elif self.snapshot is not None:
+                    self._display(self.snapshot)
                 return
             self._display(result)
 
@@ -384,38 +392,67 @@ class PocketMasterPage(QWidget):
             self.gear.set_gear(*appearance(module))
         self.gear_title.setText(self.gear.title if module else "")
         self.gear.setToolTip(f"{module.name} · 0x{module.model_id:08X}" if module else "")
+        for knob in self.knobs.values():
+            self.dials.removeWidget(knob)
+            knob.hide()
+            knob.deleteLater()
+        self.knobs.clear()
+        self.parameter.blockSignals(True)
         self.parameter.clear()
-        if model and module is not None and module.parameters:
+        if model and module:
             for param in model.parameters:
-                if (param.index < len(module.parameters)
-                        and isfinite(module.parameters[param.index])):
-                    self.parameter.addItem(tr(param.label), param)
-                    if param.index == selected_index:
-                        self.parameter.setCurrentIndex(self.parameter.count() - 1)
-        self.parameter_controls.setVisible(self.parameter.count() > 0)
+                if not param.readable(module.parameters):
+                    continue
+                dial = Param(tr(param.label), "number", param.minimum, param.maximum,
+                             step=param.step, decimals=int(param.step < 1), word=param.index)
+                value = self.pending.get((module.name, module.model_id, param.index),
+                                         module.parameters[param.index])
+                value = max(param.minimum, min(param.maximum, value))
+                knob = Knob(dial, dial.to_raw(value))
+                knob.setAccessibleName(tr(param.label))
+                knob.raw_changed.connect(self._dial_changed)
+                self.knobs[param.index] = knob
+                row = self.parameter.count()
+                self.dials.addWidget(knob, row // 4, row % 4)
+                self.parameter.addItem(tr(param.label), param)
+                if param.index == selected_index:
+                    self.parameter.setCurrentIndex(row)
+        self.parameter.blockSignals(False)
+        self._show_parameter_value()
+        self.parameter_controls.setVisible(bool(self.knobs))
+
+    def _dial_changed(self, index: int, raw: int) -> None:
+        row = next(i for i in range(self.parameter.count())
+                   if self.parameter.itemData(i).index == index)
+        value = float(self.knobs[index].param.from_raw(raw))
+        self.parameter.setCurrentIndex(row)
+        self.value.setValue(value)
+        self._sync_knob(value)
 
     def _show_parameter_value(self) -> None:
-        param: Parameter | None = self.parameter.currentData()
+        param = self.parameter.currentData()
         module = self._selected_module()
-        if self.knob:
-            self.parameter_controls.layout().removeWidget(self.knob)
-            self.knob.hide()
-            self.knob.deleteLater()
-            self.knob = None
-        if param is not None and module is not None:
-            dial = Param(tr(param.label), "number", param.minimum, param.maximum, word=param.index)
-            value = max(param.minimum, min(param.maximum, round(module.parameters[param.index])))
-            self.knob = Knob(dial, dial.to_raw(value))
-            self.knob.setAccessibleName(tr(param.label))
-            self.knob.raw_changed.connect(
-                lambda _, raw: self.value.setValue(int(dial.from_raw(raw))))
-            self.parameter_controls.layout().insertWidget(0, self.knob)
+        if param and module:
+            knob = self.knobs[param.index]
+            self.value.blockSignals(True)
+            self.value.setDecimals(int(param.step < 1))
+            self.value.setSingleStep(param.step)
             self.value.setRange(param.minimum, param.maximum)
-            self.value.setValue(round(module.parameters[param.index]))
+            self.value.setValue(float(knob.param.from_raw(knob.raw)))
+            self.value.blockSignals(False)
 
-    def _sync_knob(self, value: int) -> None:
-        if self.knob:
-            self.knob.set_raw(self.knob.param.to_raw(value))
+    def _sync_knob(self, value: float) -> None:
+        param = self.parameter.currentData()
+        if param and param.index in self.knobs:
+            knob = self.knobs[param.index]
+            knob.set_raw(knob.param.to_raw(value))
+            module = self._selected_module()
+            if module:
+                key = (module.name, module.model_id, param.index)
+                if abs(value - module.parameters[param.index]) < 1e-5:
+                    self.pending.pop(key, None)
+                else:
+                    self.pending[key] = value
 
     def _ask_ai(self) -> None:
         request = self.chat.prompt.toPlainText().strip()
@@ -449,18 +486,21 @@ class PocketMasterPage(QWidget):
         self.ai_runner.run(generate, preview, self.chat.reply)
 
     def _apply_parameter(self) -> None:
-        module = self._selected_module()
-        param: Parameter | None = self.parameter.currentData()
-        if self.snapshot is not None and module is not None and param is not None:
-            slot, value = self.snapshot.active_slot, self.value.value()
+        snapshot = self.snapshot
+        if snapshot is None or not self.pending:
+            return
+        changes = list(self.pending.items())
 
-            def operation(transport: MidiTransport) -> Snapshot:
-                return set_parameter(transport, module.name, module.model_id, param.index,
-                                     value, slot)
+        def operation(transport: MidiTransport) -> Snapshot:
+            result = snapshot
+            for (name, model, index), value in changes:
+                result = set_parameter(transport, name, model, index, value, snapshot.active_slot)
+            return result
 
-            self._edit(operation, self._display)
+        self._edit(operation, self._display)
 
     def _clear_snapshot(self) -> None:
+        self.pending.clear()
         self.snapshot = None
         self.active.clear()
         self.presets.clear()
@@ -479,6 +519,15 @@ class PocketMasterPage(QWidget):
             return
         previous_module = self._selected_module()
         previous_param: Parameter | None = self.parameter.currentData()
+        if self.snapshot is None or self.snapshot.active_slot != result.active_slot:
+            self.pending.clear()
+        else:
+            self.pending = {
+                (block.name, block.model_id, index): value
+                for block in result.chain for index, actual in enumerate(block.parameters)
+                if (value := self.pending.get((block.name, block.model_id, index))) is not None
+                and abs(actual - value) > 1e-5
+            }
         self.snapshot = result
         connection_label = (
             "Bluetooth · Firmware {version}" if self._is_wireless() else "USB · Firmware {version}"
