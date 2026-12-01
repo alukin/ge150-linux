@@ -1,4 +1,4 @@
-"""Pocket Master read-only protocol tests with a scripted MIDI peer."""
+"""Pocket Master protocol tests with a scripted MIDI peer."""
 
 from collections import deque
 from struct import pack
@@ -87,3 +87,70 @@ def test_incomplete_and_corrupt_multipart_replies_are_rejected() -> None:
     corrupted = ScriptedMidi([(protocol.DIRECTORY, [bytes(altered)])])
     with pytest.raises(protocol.PocketMasterError, match="checksum"):
         protocol._read(corrupted, protocol.DIRECTORY)
+
+
+def live_record(threshold: float = 5, enabled: int = 0) -> bytes:
+    models = (27, *range(1, 10))
+    values = (threshold, *([0.0] * 79))
+    return tlv(
+        2, tlv(0x3001, pack("<I", enabled)) + tlv(0x3002, bytes(range(10)))
+        + tlv(0x3003, pack("<10I", *models)) + tlv(0x3004, pack("<80f", *values)),
+    )
+
+
+def live_exchange(slot: int, record: bytes) -> list[tuple[bytes, list[bytes]]]:
+    active = reply(protocol.CURRENT, pack("<H", slot))
+    return [(protocol.CURRENT, active), (protocol.LIVE, reply(protocol.LIVE, record)),
+            (protocol.CURRENT, active)]
+
+
+def directory_exchange() -> list[tuple[bytes, list[bytes]]]:
+    names = b"".join(pack("<I16s", slot, b"Test") for slot in range(100))
+    version = tlv(0x0101, bytes((2, 2, 1, 1)))
+    return [(protocol.SETTINGS, reply(protocol.SETTINGS, version)),
+            (protocol.DIRECTORY, reply(protocol.DIRECTORY, names))]
+
+
+def test_preset_switch_checks_dirty_buffer_and_requires_exact_consent() -> None:
+    live, saved = live_record(6), live_record()
+    stored_request = protocol.STORED + pack("<I", 0)
+    check = [
+        *live_exchange(0, live),
+        (stored_request, reply(protocol.STORED, b"\xff" * 4 + bytes(16) + saved)),
+        *live_exchange(0, live),
+    ]
+    guarded = ScriptedMidi(check)
+    with pytest.raises(protocol.UnsavedPreset) as pending:
+        protocol.select_preset(guarded, 1, 0, discard=live_record(7))
+    assert pending.value.live == live
+    assert not guarded.exchanges
+
+    permitted = ScriptedMidi([
+        *check, (b"\x11\x43" + pack("<I", 1), reply(b"\x14\x08", b"\x00")),
+        *directory_exchange(), *live_exchange(1, saved),
+    ])
+    snapshot = protocol.select_preset(permitted, 1, 0, discard=pending.value.live)
+    assert snapshot.active_slot == 1
+    assert not permitted.exchanges
+
+
+def test_parameter_edit_waits_for_acknowledgement_and_checks_readback() -> None:
+    midi = ScriptedMidi([
+        *live_exchange(0, live_record(5)),
+        (b"\x11\x48" + pack("<IIf", 0, 0, 6), reply(b"\x14\x08", b"\x00")),
+        *directory_exchange(), *live_exchange(0, live_record(6)),
+    ])
+    snapshot = protocol.set_parameter(midi, "NR", 27, 0, 6, 0)
+    assert snapshot.chain[0].parameters[0] == 6
+    assert not midi.exchanges
+
+
+def test_bypass_uses_module_id_and_checks_readback() -> None:
+    midi = ScriptedMidi([
+        *live_exchange(0, live_record()),
+        (b"\x11\x49" + pack("<II", 5, 1), reply(b"\x14\x08", b"\x00")),
+        *directory_exchange(), *live_exchange(0, live_record(enabled=1 << 5)),
+    ])
+    snapshot = protocol.set_module_enabled(midi, "EQ", True, 0)
+    assert snapshot.chain[5].enabled
+    assert not midi.exchanges

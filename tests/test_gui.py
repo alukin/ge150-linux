@@ -3,6 +3,8 @@
 import os
 import time
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
+from dataclasses import replace
 
 import pytest
 
@@ -18,6 +20,7 @@ from ge150.pocket_master.protocol import (  # noqa: E402
     PocketMasterError,
     PresetName,
     Snapshot,
+    UnsavedPreset,
 )
 from ge150.protocol.session import DeviceSession  # noqa: E402
 from ge150.services.editor import Editor  # noqa: E402
@@ -89,7 +92,7 @@ def test_pocket_master_tab_reads_independently_of_ge150(
     window.device_tabs.setCurrentWidget(pocket)
     assert wait(lambda: pocket.presets.count() == 102)  # 100 presets and two bank headings
     assert "P50 Tone 49" in pocket.active.text()
-    assert pocket.chain.item(0, 2).text() == "0x07000003"
+    assert pocket.chain.item(0, 2).text() == "B-Man N"
     assert not window.menuBar().isVisible()
     assert all(not action.isEnabled() for action in window._ge150_shortcuts)
 
@@ -104,6 +107,48 @@ def test_pocket_master_tab_reads_independently_of_ge150(
     assert window.menuBar().isVisible()
     assert all(action.isEnabled() for action in window._ge150_shortcuts)
     assert window.presets.list.count() == 200
+
+
+def test_pocket_master_live_controls_and_dirty_switch_confirmation(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate = ModuleState("NR", True, 27, (5.0,) * 8)
+    snapshot = Snapshot("2.2.1", tuple(PresetName(i, f"Tone {i}") for i in range(100)),
+                        0, (gate,))
+    edited = replace(snapshot, chain=(replace(gate, parameters=(6.0,) + (5.0,) * 7),))
+    transport = object()
+    monkeypatch.setattr(pocket_master_page, "open_usb", lambda: nullcontext(transport))
+    monkeypatch.setattr(pocket_master_page, "read_usb_snapshot", lambda: snapshot)
+
+    def edit(device: object, name: str, model: int, index: int, value: int, slot: int) -> Snapshot:
+        assert (device, name, model, index, value, slot) == (transport, "NR", 27, 0, 6, 0)
+        return edited
+
+    consent = []
+
+    def load(device: object, target: int, slot: int, discard: bytes | None) -> Snapshot:
+        assert (device, target, slot) == (transport, 1, 0)
+        consent.append(discard)
+        if discard is None:
+            raise UnsavedPreset(b"unsaved live record")
+        return replace(edited, active_slot=target)
+
+    monkeypatch.setattr(pocket_master_page, "set_parameter", edit)
+    monkeypatch.setattr(pocket_master_page, "select_preset", load)
+    window.add_pocket_master()
+    window.show()
+    pocket = window.device_tabs.widget(1)
+    assert isinstance(pocket, pocket_master_page.PocketMasterPage)
+    window.device_tabs.setCurrentWidget(pocket)
+    assert wait(lambda: pocket.value.value() == 5)
+    pocket.value.setValue(6)
+    pocket.apply_button.click()
+    assert wait(lambda: pocket.snapshot == edited)
+
+    pocket.presets.setCurrentRow(2)  # user heading, P01, P02
+    pocket.load_button.click()
+    assert wait(lambda: consent == [None, b"unsaved live record"])
+    assert wait(lambda: "P02 Tone 1" in pocket.active.text())
 
 
 def test_english_catalog_translates_editor_widgets(request: pytest.FixtureRequest) -> None:

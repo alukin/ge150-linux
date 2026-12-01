@@ -1,4 +1,4 @@
-"""Pocket Master USB MIDI reads and decoding.
+"""Pocket Master USB MIDI protocol and live editing.
 
 Wire format and field identifiers were cross-checked against the Pocket Master
 Interoperability Guide at https://github.com/klotznick/pocket-master-interoperability-guide.
@@ -6,24 +6,37 @@ Interoperability Guide at https://github.com/klotznick/pocket-master-interoperab
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from struct import unpack
-from time import monotonic
+from math import isclose
+from struct import pack, unpack
+from time import monotonic, sleep
 from typing import Protocol
+
+from ge150.pocket_master.catalog import get_model
 
 SETTINGS = b"\x12\x10"
 DIRECTORY = b"\x12\x40"
 CURRENT = b"\x12\x43"
 LIVE = b"\x12\x41"
+STORED = b"\x12\x4F"
 PRESET_COUNT = 100
 USER_PRESET_COUNT = 50
 MODULE_NAMES = ("NR", "FX1", "DRV", "AMP", "IR", "EQ", "FX2", "DLY", "RVB", "Clone")
 MAX_FRAGMENT_SIZE = 19
+PARAMS_PER_MODULE = 8
 
 
 class PocketMasterError(Exception):
     """A connection or protocol error specific to the Pocket Master."""
+
+
+class UnsavedPreset(PocketMasterError):
+    """Switching would replace a live buffer that differs from the stored preset."""
+
+    def __init__(self, live: bytes) -> None:
+        super().__init__("The Pocket Master preset has unsaved changes")
+        self.live = live
 
 
 class MidiTransport(Protocol):
@@ -47,6 +60,7 @@ class ModuleState:
     name: str
     enabled: bool
     model_id: int
+    parameters: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,8 +101,10 @@ def _decode(message: bytes) -> tuple[int, int, bytes]:
     return count, index, body
 
 
-def _read(transport: MidiTransport, field: bytes, timeout: float = 2.0) -> bytes:
-    transport.send(_encode(field))
+def _read(
+    transport: MidiTransport, field: bytes, argument: bytes = b"", timeout: float = 2.0,
+) -> bytes:
+    transport.send(_encode(field + argument))
     end = monotonic() + timeout
     fragments: list[bytes] = []
     expected_count = 0
@@ -164,17 +180,125 @@ def _chain(body: bytes) -> tuple[ModuleState, ...]:
         raise PocketMasterError("Unsupported Pocket Master effect chain format")
     mask = int.from_bytes(enabled, "little")
     model_ids = unpack(f"<{count}I", ids)
-    return tuple(ModuleState(MODULE_NAMES[index], bool(mask & (1 << index)), model_ids[index])
-                 for index in order)
+    params = settings.get(0x3004, b"")
+    param_count = count * PARAMS_PER_MODULE
+    values = unpack(f"<{param_count}f", params) if len(params) == param_count * 4 else ()
+    return tuple(
+        ModuleState(MODULE_NAMES[index], bool(mask & (1 << index)), model_ids[index],
+                    values[index * PARAMS_PER_MODULE:(index + 1) * PARAMS_PER_MODULE])
+        for index in order
+    )
+
+
+def _read_live(transport: MidiTransport) -> tuple[int, bytes]:
+    for _ in range(2):
+        slot = _active_slot(_read(transport, CURRENT))
+        body = _read(transport, LIVE)
+        if slot == _active_slot(_read(transport, CURRENT)):
+            return slot, body
+    raise PocketMasterError("The active Pocket Master preset changed during the read")
 
 
 def read_snapshot(transport: MidiTransport) -> Snapshot:
     """Read the directory and live chain without switching or changing a preset."""
     firmware = _firmware(_read(transport, SETTINGS))
     presets = _directory(_read(transport, DIRECTORY))
-    for _ in range(2):
-        slot = _active_slot(_read(transport, CURRENT))
-        chain = _chain(_read(transport, LIVE))
-        if slot == _active_slot(_read(transport, CURRENT)):
+    slot, body = _read_live(transport)
+    return Snapshot(firmware, presets, slot, _chain(body))
+
+
+def _confirm_change(
+    transport: MidiTransport, matches: Callable[[int, tuple[ModuleState, ...]], bool],
+    failure: str,
+) -> Snapshot:
+    firmware = _firmware(_read(transport, SETTINGS))
+    presets = _directory(_read(transport, DIRECTORY))
+    deadline = monotonic() + 0.75
+    while True:
+        slot, body = _read_live(transport)
+        chain = _chain(body)
+        if matches(slot, chain):
             return Snapshot(firmware, presets, slot, chain)
-    raise PocketMasterError("The active Pocket Master preset changed during the read")
+        if monotonic() >= deadline:
+            raise PocketMasterError(failure)
+        sleep(0.03)
+
+
+def _send_change(transport: MidiTransport, message: bytes) -> None:
+    # The pedal handles live writes asynchronously. Let it finish before reading state.
+    transport.send(_encode(message))
+    deadline = monotonic() + 0.35
+    while (remaining := deadline - monotonic()) > 0:
+        message = transport.receive(remaining)
+        if message is None:
+            return  # the subsequent readback will decide whether the write applied
+        _, index, body = _decode(message)
+        if index == 0 and body.startswith(b"\x14\x08"):
+            if body != b"\x14\x08\x00":
+                raise PocketMasterError("The Pocket Master rejected the live change")
+            return
+
+
+def select_preset(
+    transport: MidiTransport, target: int, expected_slot: int, discard: bytes | None = None,
+) -> Snapshot:
+    if not 0 <= target < PRESET_COUNT:
+        raise PocketMasterError("Invalid Pocket Master preset slot")
+    slot, live = _read_live(transport)
+    if slot != expected_slot:
+        raise PocketMasterError("The active Pocket Master preset changed. Refresh and try again.")
+    if slot != target:
+        stored = _read(transport, STORED, pack("<I", slot))
+        if len(stored) != 20 + len(live) or stored[:4] != b"\xff" * 4:
+            raise PocketMasterError("Unsupported Pocket Master stored preset format")
+        if _read_live(transport) != (slot, live):
+            raise PocketMasterError("The Pocket Master sound changed. Refresh and try again.")
+        if live != stored[20:] and live != discard:
+            raise UnsavedPreset(live)
+        _send_change(transport, b"\x11\x43" + pack("<I", target))
+    return _confirm_change(transport, lambda active_slot, _: active_slot == target,
+                           "The Pocket Master did not confirm the selected preset")
+
+
+def set_module_enabled(
+    transport: MidiTransport, name: str, enabled: bool, expected_slot: int,
+) -> Snapshot:
+    if name not in MODULE_NAMES[:-1]:
+        raise PocketMasterError("This Pocket Master module does not support MIDI bypass")
+    slot, body = _read_live(transport)
+    if slot != expected_slot:
+        raise PocketMasterError("The active Pocket Master preset changed. Refresh and try again.")
+    module = next(block for block in _chain(body) if block.name == name)
+    if module.enabled != enabled:
+        _send_change(transport, b"\x11\x49" + pack("<II", MODULE_NAMES.index(name), enabled))
+    def matches(active_slot: int, chain: tuple[ModuleState, ...]) -> bool:
+        return active_slot == slot and any(block.name == name and block.enabled == enabled
+                                           for block in chain)
+
+    return _confirm_change(transport, matches,
+                           "The Pocket Master did not confirm the effect change")
+
+
+def set_parameter(
+    transport: MidiTransport, name: str, model_id: int, index: int, value: int,
+    expected_slot: int,
+) -> Snapshot:
+    model = get_model(name, model_id)
+    param = next((p for p in model.parameters if p.index == index), None) if model else None
+    if param is None or not param.minimum <= value <= param.maximum:
+        raise PocketMasterError("Unsupported Pocket Master parameter or value")
+    slot, live = _read_live(transport)
+    if slot != expected_slot:
+        raise PocketMasterError("The active Pocket Master preset changed. Refresh and try again.")
+    module = next(block for block in _chain(live) if block.name == name)
+    if module.model_id != model_id or len(module.parameters) != PARAMS_PER_MODULE:
+        raise PocketMasterError("The Pocket Master effect changed. Refresh and try again.")
+    if module.parameters[index] != value:
+        _send_change(transport, b"\x11\x48" + pack("<IIf", MODULE_NAMES.index(name), index, value))
+    def matches(active_slot: int, chain: tuple[ModuleState, ...]) -> bool:
+        updated = next(block for block in chain if block.name == name)
+        return (active_slot == slot and updated.model_id == model_id and bool(updated.parameters)
+                and isclose(updated.parameters[index], value, abs_tol=1e-4))
+
+    return _confirm_change(transport, matches,
+                           "The Pocket Master did not confirm the parameter change")

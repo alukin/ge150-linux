@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from time import monotonic
 
-from ge150.pocket_master.protocol import PocketMasterError, Snapshot, read_snapshot
+from ge150.pocket_master.protocol import MidiTransport, PocketMasterError, Snapshot, read_snapshot
 
 
-def read_usb_snapshot() -> Snapshot:
+@contextmanager
+def open_usb() -> Iterator[MidiTransport]:
     """Use a short-lived sequencer port that can coexist with MIDI subscribers."""
     try:
         from alsa_midi import (
@@ -61,6 +63,11 @@ def read_usb_snapshot() -> Snapshot:
                             return bytes(event.data)
                     return None
 
-            return read_snapshot(SequencerTransport())
+            yield SequencerTransport()
     except (ALSAError, OSError) as exc:
         raise PocketMasterError(f"Pocket Master MIDI connection failed: {exc}") from exc
+
+
+def read_usb_snapshot() -> Snapshot:
+    with open_usb() as transport:
+        return read_snapshot(transport)

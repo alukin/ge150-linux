@@ -188,9 +188,12 @@ ge150 --language en   # menús y editor de presets en inglés
 ```
 
 La pestaña **Pocket Master · Bajo** muestra los 100 presets y la cadena de efectos activa
-de una Sonicake Pocket Master conectada por USB MIDI. Puedes buscar presets y usar
-**Volver a leer la pedalera** para actualizar la vista. Esta pestaña es de solo lectura y
-funciona sin internet, también cuando la GE150 está desconectada.
+de una Sonicake Pocket Master conectada por USB MIDI. Busca un preset y usa **Cargar preset**
+para cambiar al sonido seleccionado. La app pide confirmación si detecta cambios sin guardar.
+Puedes activar y desactivar módulos compatibles. Para los modelos con parámetros disponibles,
+selecciona el módulo y usa **Aplicar en vivo**. Estos cambios afectan al sonido actual y se
+pueden guardar desde la pedalera. Usa **Volver a leer la pedalera** para actualizar la vista.
+Estas funciones están disponibles sin internet, también cuando la GE150 está desconectada.
 
 Para habilitar el acceso MIDI en una instalación desde este repositorio, instala
 `pip install '.[gui,pocket]'` en el entorno virtual del editor. En Linux se necesita
