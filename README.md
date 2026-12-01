@@ -2,399 +2,319 @@
 
 # GE150Plus
 
-Editor libre para Linux de las pedaleras **Mooer GE150** y **Sonicake Pocket Master**: interfaz gráfica (`ge150plus`) y línea de comandos
-(`ge150ctl`). El protocolo USB se obtuvo por ingeniería inversa del software oficial *Mooer Studio for GE150*
-(Windows). El protocolo, la arquitectura y la hoja de ruta están en [`plan.md`](plan.md).
+[Original Spanish README](README.es.md) · [Upstream GE150 Editor README](https://github.com/wh01s17/ge150-linux/blob/main/README.md)
 
-> **Estado:** verificado con una MOOER GE150 real, firmware V1.3.8 (ver
-> [`docs/verificacion-hardware.md`](docs/verificacion-hardware.md)). Aun así, haz un backup antes de cambios grandes.
-> Novedades en [`CHANGELOG.md`](CHANGELOG.md); cómo publicar una versión en [`PUBLISH.md`](PUBLISH.md).
+GE150Plus is an open-source Linux editor for the **Mooer GE150** and **Sonicake Pocket Master**. Open the graphical editor with `ge150plus`, or use `ge150ctl` to control the GE150 from the command line. The GE150 USB implementation was developed by reverse-engineering *Mooer Studio for GE150* for Windows. The [project plan](plan.md) describes the protocol, architecture, and roadmap.
 
-<p align="center"><img src="docs/img/efectos.png" alt="Pestaña Efectos con el panel de IA" width="900"></p>
+The GE150 implementation has been [verified on hardware running firmware V1.3.8](docs/verificacion-hardware.md). Back up your presets before making extensive changes. See the [changelog](CHANGELOG.md) for release notes and the [publishing guide](PUBLISH.md) for release instructions.
 
-## Índice
+<p align="center"><img src="docs/img/efectos.png" alt="Effects tab with the AI tone assistant open" width="900"></p>
 
-- [Qué puede hacer](#qué-puede-hacer)
-- [Instalación](#instalación)
-  - [Con pipx (recomendada)](#con-pipx-recomendada)
-  - [Con pip en un entorno virtual](#con-pip-en-un-entorno-virtual)
-  - [Paquete de Arch Linux](#paquete-de-arch-linux)
-  - [Acceso a la pedalera sin root](#acceso-a-la-pedalera-sin-root)
-  - [Accesos directos](#accesos-directos-pipxpip)
-  - [Para desarrollar](#para-desarrollar)
-- [Actualizar](#actualizar)
-- [Desinstalar](#desinstalar)
-- [Interfaz gráfica](#interfaz-gráfica)
-- [Línea de comandos](#línea-de-comandos)
-- [Asistente de tono con IA](#asistente-de-tono-con-ia)
-  - [Tus guitarras](#tus-guitarras)
-  - [La pedalera como servidor MCP](#la-pedalera-como-servidor-mcp)
-- [Cabinas de TONE3000](#cabinas-de-tone3000)
-- [Desarrollo](#desarrollo)
-- [Licencia](#licencia)
+## Contents
 
-## Qué puede hacer
+- [Features](#features)
+- [Installation](#installation)
+  - [Install with pipx](#install-with-pipx)
+  - [Install in a virtual environment](#install-in-a-virtual-environment)
+  - [Arch Linux package](#arch-linux-package)
+  - [GE150 access without root](#ge150-access-without-root)
+  - [Desktop shortcuts](#desktop-shortcuts)
+  - [Development installation](#development-installation)
+- [Updating](#updating)
+- [Uninstalling](#uninstalling)
+- [Graphical editor](#graphical-editor)
+  - [Pocket Master](#pocket-master)
+  - [GE150](#ge150)
+- [Command line](#command-line)
+- [AI tone assistant](#ai-tone-assistant)
+  - [Your guitars](#your-guitars)
+  - [Using the GE150 as an MCP server](#using-the-ge150-as-an-mcp-server)
+- [TONE3000 cabinets](#tone3000-cabinets)
+- [Development](#development)
+- [License](#license)
 
-- Leer los 200 presets, el preset actual decodificado (modelos y parámetros), los IR de usuario y el
-  estado del pedal de expresión.
-- Editar en vivo: encender/apagar módulos, cambiar el modelo y mover parámetros.
-- Guardar, renombrar y copiar presets, y ordenarlos arrastrándolos en la lista (con backup automático).
-- Ver y cambiar los ajustes de sistema (INPUT LEVEL, SCREEN, CAB SIM THRU, OTG LEVEL) y la caja de ritmos.
-- Asignar el pedal de expresión a un parámetro de cualquier efecto (o al volumen) desde la cadena de efectos.
-- Importar y exportar presets `.mo`, con el formato de la app oficial.
-- Cargar IR desde WAV a las ranuras de usuario (CAB 27-36), borrarlas y exportarlas a WAV.
-- Backup completo y restauración en formato `.mbf`, el de la app oficial.
-- Seguir los cambios hechos en la propia pedalera (footswitch, knobs).
-- Asistente de tono con IA (Claude Code o Codex, con tu suscripción) y edición masiva de presets con la pestaña
-  **Asistente**: escuchas cada propuesta en la pedalera antes de aplicarla y se hace un backup automático.
-- Ficha de tus guitarras (la IA la completa y la usa para ajustar el tono a tu guitarra), historial de
-  conversaciones con la IA y cabinas de TONE3000.
-- Verificación automática con la pedalera real: `ge150ctl hw-check`.
-- Accesos directos al instalar con pipx o pip: la app los crea en el primer inicio según tu escritorio.
+## Features
 
-## Instalación
+- Browse the GE150's 200 presets, inspect the active preset's models and parameters, and read user impulse responses (IRs) and expression pedal settings.
+- Edit effects live. Enable or bypass modules, change models, and adjust their parameters. The editor follows footswitch and knob changes made on the GE150 itself.
+- Save, rename, copy, or drag GE150 presets into a new order, with automatic backups.
+- Edit INPUT LEVEL, SCREEN, CAB SIM THRU, OTG LEVEL, and drum machine settings.
+- Assign the expression pedal to an effect parameter or to volume from the signal chain.
+- Import and export presets in Mooer's `.mo` format. Back up or restore the entire GE150 in its native `.mbf` format.
+- Load WAV impulse responses into user slots CAB 27–36, delete them, or export them as WAV files.
+- Ask Claude Code or Codex to shape a tone. Use the GE150 **Assistant** tab to audition proposed bulk preset edits before applying them. The editor creates a backup first.
+- Keep guitar profiles and AI conversation history, and load cabinet IRs from TONE3000.
+- Run automatic checks against a connected GE150 with `ge150ctl hw-check`.
+- Browse and edit the Pocket Master over USB MIDI or Bluetooth, move supported effects in its chain, and back up its user presets. Basic editing works offline.
+- Create shortcuts for your Linux desktop on first launch.
 
-Necesitas Linux y Python 3.11 o superior. Elige **una** de estas formas:
+## Installation
 
-### Con pipx (recomendada)
+You need Linux and Python 3.11 or later. The commands below install **this fork** from the compact branch. Installing from Git requires Git on the machine.
 
-[pipx](https://pipx.pypa.io/) instala la app en su propio entorno, sin tocar los paquetes del sistema. En Arch y
-otras distribuciones actuales, `pip install` fuera de un entorno virtual está bloqueado; pipx lo resuelve.
+### Install with pipx
+
+[pipx](https://pipx.pypa.io/) gives the editor its own environment, including on distributions that restrict system-wide pip installs.
 
 ```bash
-sudo pacman -S python-pipx                 # Arch; en Debian/Ubuntu: sudo apt install pipx
-pipx install 'ge150-linux[gui,ai]'         # ge150 (interfaz), ge150ctl (CLI) y ge150-mcp (IA)
-pipx ensurepath                            # agrega ~/.local/bin al PATH (abre otra terminal después)
+sudo pacman -S python-pipx     # Arch Linux
+# On Debian or Ubuntu: sudo apt install pipx
+pipx install 'ge150plus[gui,usb,pocket,bluetooth,ai] @ git+https://github.com/alukin/ge150-linux.git@dual-pedal-editor-compact'
+pipx ensurepath               # Open a new terminal afterward
 ```
 
-Al abrir `ge150` por primera vez te ofrece crear los accesos directos para tu escritorio (ver
-[Accesos directos](#accesos-directos-pipxpip)).
+Run `ge150plus` to open the editor. On first launch it offers to create [desktop shortcuts](#desktop-shortcuts). The package also installs the GE150 command-line tool (`ge150ctl`) and MCP server (`ge150-mcp`).
 
-Los extras son opcionales: `gui` instala la interfaz gráfica (PySide6) y `ai` el asistente IA (SDK de MCP). Con
-`pipx install ge150-linux` queda solo la CLI. El catálogo de TONE3000 dentro de la app necesita además
-`qt6-webengine` del sistema; sin él se abre en el navegador.
+Choose the extras you need. `gui` installs PySide6, `usb` adds PyUSB, `pocket` adds ALSA MIDI support, `bluetooth` adds wireless MIDI support, and `ai` installs the MCP SDK. For a CLI-only installation, omit the GUI extras. The embedded TONE3000 catalog uses Qt WebEngine (`qt6-webengine` on Arch). If WebEngine is unavailable, the catalog opens in your browser.
 
-### Con pip en un entorno virtual
+### Install in a virtual environment
 
 ```bash
-python3 -m venv ~/.local/share/ge150-venv
-~/.local/share/ge150-venv/bin/pip install 'ge150-linux[gui,ai]'
-~/.local/share/ge150-venv/bin/ge150        # o agrega esa carpeta bin al PATH
+python3 -m venv ~/.local/share/ge150plus-venv
+~/.local/share/ge150plus-venv/bin/pip install 'ge150plus[gui,usb,pocket,bluetooth,ai] @ git+https://github.com/alukin/ge150-linux.git@dual-pedal-editor-compact'
+~/.local/share/ge150plus-venv/bin/ge150plus
 ```
 
-### Paquete de Arch Linux
+You can also add the environment's `bin` directory to your PATH.
 
-Desde el repositorio clonado (instala también la regla udev, el acceso directo del menú y el ícono):
+### Arch Linux package
+
+The Arch package installs the udev rule, application menu entry, and icon.
 
 ```bash
-git clone https://github.com/wh01s17/ge150-linux.git
-cd ge150-linux/packaging && makepkg -si
+git clone --branch dual-pedal-editor-compact https://github.com/alukin/ge150-linux.git
+cd ge150-linux/packaging
+makepkg -si
 ```
 
-### Acceso a la pedalera sin root
+### GE150 access without root
 
-Una sola vez, y solo si no usaste el paquete de Arch (que ya la instala). Después, desconecta y vuelve a conectar
-la pedalera:
+If you installed with pip or pipx, install the udev rule once, then unplug and reconnect the GE150. The Arch package installs this rule for you.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wh01s17/ge150-linux/main/udev/70-mooer-ge150.rules \
+curl -fsSL https://raw.githubusercontent.com/alukin/ge150-linux/dual-pedal-editor-compact/udev/70-mooer-ge150.rules \
   | sudo tee /etc/udev/rules.d/70-mooer-ge150.rules
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Para comprobar que la ve: `ge150ctl probe` (debe mostrar `MOOER_GE150` y el firmware).
+Run `ge150ctl probe`. It should display `MOOER_GE150` and the firmware version.
 
-### Accesos directos (pipx/pip)
+### Desktop shortcuts
 
-pipx y pip no crean accesos directos, así que la primera vez que abres `ge150` la app pregunta si quieres
-agregarlos, según tu escritorio:
+For pip and pipx installs, the first launch offers shortcuts appropriate to your desktop:
 
-- **Siempre**, la entrada del menú de aplicaciones (`~/.local/share/applications/ge150.desktop`) con su ícono. La
-  leen los menús de GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt o Budgie y los lanzadores de los gestores de
-  ventanas en mosaico (rofi, wofi, fuzzel… en Hyprland, Sway o i3).
-- **Además, un ícono en el escritorio** en los entornos que los muestran (KDE Plasma, Xfce, Cinnamon, MATE, LXQt,
-  LXDE, Budgie, Deepin), marcado como confiable para que abra sin advertencias. Nunca si tu carpeta Escritorio es
-  tu carpeta personal.
+- An application menu entry at `~/.local/share/applications/ge150plus.desktop` and its icon. GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, Budgie, and launchers such as rofi, wofi, and fuzzel can use it.
+- A trusted desktop icon on desktops that display icons, including KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Budgie, and Deepin. The editor skips this icon if your desktop directory is your home directory.
 
-Si dices que no, se crean o se quitan cuando quieras desde **Archivo → Crear accesos directos** (o *Quitar
-accesos directos*). El paquete de Arch ya instala su propio acceso en el menú y la app no lo duplica.
+Use the **File** menu to create or remove shortcuts later. GE150Plus detects the menu entry provided by the Arch package.
 
-### Para desarrollar
+### Development installation
 
 ```bash
-git clone https://github.com/wh01s17/ge150-linux.git && cd ge150-linux
-python3 -m venv --system-site-packages .venv   # reutiliza PySide6 y pyusb del sistema
-.venv/bin/pip install -e '.[gui,ai,dev]'       # PySide6 solo se instala si el sistema no lo tiene
+git clone --branch dual-pedal-editor-compact https://github.com/alukin/ge150-linux.git
+cd ge150-linux
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -e '.[gui,usb,pocket,bluetooth,ai,dev]'
 ```
 
-## Actualizar
+The virtual environment can reuse system packages such as PySide6 and PyUSB.
 
-| Instalación | Comando |
+## Updating
+
+| Installation | How to update |
 |---|---|
-| pipx | `pipx upgrade ge150-linux` |
-| pip en entorno virtual | `~/.local/share/ge150-venv/bin/pip install -U 'ge150-linux[gui,ai]'` |
-| Paquete de Arch | `git pull` en el repositorio clonado y otra vez `cd packaging && makepkg -si` |
-| Desarrollo | `git pull` (con `pip install -e` los cambios del código se usan al instante) |
+| pipx | Run `pipx upgrade ge150plus`. |
+| Virtual environment | Rerun the virtual environment's pip install command above with `--upgrade`. |
+| Arch package | Run `git pull` in your clone, then `makepkg -si` in `packaging/`. |
+| Development checkout | Run `git pull`. An editable install picks up source changes directly. |
 
-Las novedades de cada versión están en [`CHANGELOG.md`](CHANGELOG.md). Tus presets viven en la pedalera y tus
-datos en tu carpeta personal: actualizar no los toca.
+See the [changelog](CHANGELOG.md) for release notes. Updating preserves presets on the pedal and local data in your home directory.
 
-## Desinstalar
+## Uninstalling
 
-1. Quitar la app, según cómo la instalaste:
+1. Remove any shortcuts from the **File** menu before uninstalling, or remove them manually in step 4. Choose the command for your installation:
 
    ```bash
-   pipx uninstall ge150-linux                 # pipx
-   rm -rf ~/.local/share/ge150-venv           # pip en entorno virtual
-   sudo pacman -Rns ge150-linux-git           # paquete de Arch (quita también la regla udev y el menú)
+   pipx uninstall ge150plus                  # pipx
+   rm -rf ~/.local/share/ge150plus-venv      # Virtual environment created above
+   sudo pacman -Rns ge150plus-git            # Arch package, including udev rule and menu entry
    ```
 
-   Antes de `pipx uninstall`, quita los accesos directos desde **Archivo → Quitar accesos directos** (o bórralos
-   a mano, ver el paso 4).
-
-2. Si la registraste para Claude Code o Codex (`ge150ctl mcp-install`):
+2. If you registered the MCP server using `ge150ctl mcp-install`, remove it from the clients you use:
 
    ```bash
    claude mcp remove --scope user ge150
    codex mcp remove ge150
    ```
 
-3. Si instalaste a mano la regla udev:
+3. If you installed the udev rule manually, remove it with:
 
    ```bash
    sudo rm /etc/udev/rules.d/70-mooer-ge150.rules && sudo udevadm control --reload
    ```
 
-4. Si quedaron accesos directos (el del escritorio solo existe en los entornos que muestran íconos ahí):
+4. Remove any remaining menu entry, icon, or desktop shortcut:
 
    ```bash
-   rm -f ~/.local/share/applications/ge150.desktop ~/.local/share/icons/hicolor/scalable/apps/ge150.svg
-   rm -f "$(xdg-user-dir DESKTOP)/ge150.desktop"
+   rm -f ~/.local/share/applications/ge150plus.desktop ~/.local/share/icons/hicolor/scalable/apps/ge150plus.svg
+   rm -f "$(xdg-user-dir DESKTOP)/ge150plus.desktop"
    ```
 
-5. Tus datos se conservan por si vuelves a instalar. Para borrarlos también (**incluye los backups automáticos de
-   la pedalera, las conversaciones con la IA y tus guitarras**):
+5. Uninstalling preserves user data for a future installation. To delete that data as well, run the command below. **This deletes automatic pedal backups, AI conversations, and guitar profiles.** These directories are shared with GE150 Editor.
 
    ```bash
    rm -rf ~/.config/ge150 ~/.local/share/ge150 ~/.cache/ge150
    ```
 
-## Interfaz gráfica
+## Graphical editor
 
 ```bash
-ge150            # con la pedalera conectada
-ge150 --sim      # con el simulador, sin hardware
-ge150 --language en   # menús y editor de presets en inglés
+ge150plus                # Open with a pedal connected
+ge150plus --sim          # Use the GE150 simulator without hardware
+ge150plus --language en  # Use English for menus and the preset editor
 ```
 
-La pestaña **Pocket Master · Bajo** muestra los 100 presets y la cadena de efectos activa
-de una Sonicake Pocket Master conectada por USB MIDI. Busca un preset y usa **Cargar preset**
-para cambiar al sonido seleccionado. La app pide confirmación si detecta cambios sin guardar.
-Puedes activar y desactivar módulos compatibles. Para los modelos con parámetros disponibles,
-selecciona el módulo y gira un control para cambiar el sonido en vivo. **Guardar preset activo** escribe el sonido
-actual en su ranura de usuario. **Respaldar presets de usuario** exporta las 50 ranuras en
-un ZIP con archivos `.prst`. Para **Restaurar preset**, selecciona la ranura de destino y
-abre un archivo `.prst` o el ZIP (se toma el archivo de esa misma ranura). Antes de
-sobrescribir, la app guarda el preset anterior en
-`~/.local/share/ge150/pocket-master/backups/` o su equivalente en `XDG_DATA_HOME`.
-La copia contiene presets. Las ranuras de IR y capturas de amplificador se gestionan aparte.
-Estas funciones están disponibles sin internet, también cuando la GE150 está desconectada.
+### Pocket Master
 
-Para habilitar el acceso MIDI en una instalación desde este repositorio, instala
-`pip install '.[gui,pocket]'` en el entorno virtual del editor. En Linux se necesita
-también `libasound` y acceso al secuenciador ALSA (`/dev/snd/seq`).
+The **Pocket Master** tab shows all 100 presets and the active signal chain. Search for a preset and click it, or select **Load preset**. The editor asks before switching away from unsaved changes. Click a supported module to adjust its knobs live, select a different effect model, or toggle its LED to enable or bypass it. Drag a movable tile earlier or later in the chain.
 
-Para usar MIDI inalámbrico, instala `pip install '.[gui,pocket,bluetooth]'`, enciende
-Bluetooth en la pedalera y elige **Bluetooth** en la pestaña Pocket Master. La app busca
-**Pocket Master BLE** y usa la conexión para leer presets, cambiar el sonido en vivo y
-crear backups. Si se pierde la conexión, **Volver a leer la pedalera** vuelve a conectar
-y lee el preset activo. Para guardar en una ranura o restaurarla, elige **USB**.
+**Save active preset** writes the live sound to its user slot. **Back up user presets** exports all 50 user slots as a ZIP of `.prst` files. To restore a preset, select the destination slot and open a `.prst` file or backup ZIP. From a ZIP, the editor takes the preset for the selected slot. Before overwriting, it backs up the previous preset under `~/.local/share/ge150/pocket-master/backups/`, or the equivalent location under `XDG_DATA_HOME`. These backups contain presets. IR slots and amp captures are managed separately.
 
-El inglés cubre el editor principal, la cadena de efectos, el pedal de expresión, los ajustes,
-las IR de usuario, las ventanas de información, la interfaz del asistente y los controles y
-diálogos de TONE3000. El catálogo web y las descripciones proceden de TONE3000.
+Preset browsing and editing work offline and can be used with the GE150 disconnected. USB MIDI requires `libasound`, access to the ALSA sequencer (`/dev/snd/seq`), and the `pocket` extra. In a source checkout, install it with `pip install '.[gui,pocket]'` in the editor's environment.
 
-- En pantallas grandes (4K, 1440p) la interfaz se agranda sola si el sistema no la escala; para fijar otro tamaño:
-  *Ver → Tamaño de la interfaz* (se aplica al reiniciar). La variable `QT_SCALE_FACTOR`, si la defines, tiene
-  prioridad.
+For wireless MIDI, install `pip install '.[gui,pocket,bluetooth]'` from the checkout, enable Bluetooth on the pedal, then select **Bluetooth** in the tab. The editor looks for **Pocket Master BLE** and uses the connection to browse presets, edit live sounds, and create backups. Use **Read pedal again** to reconnect and reread the active preset. Select **USB** to save to a slot or restore one.
 
-- Abajo, siempre visible, la **cadena de efectos** (de IN a OUT): cada módulo con la imagen de su equipo, el
-  modelo y su LED de encendido. Un clic abre su página.
-- Un clic en la lista de la izquierda carga el preset (si hay cambios sin guardar, pregunta antes). Para cambiar
-  el orden, **arrastra** un preset a su nuevo lugar: los de entre medio se corren un puesto. Pide confirmación,
-  hace antes un backup automático completo y muestra el avance mientras reescribe la pedalera.
-- La página del módulo muestra el equipo original en grande (foto o dibujo), una galería con todos los
-  modelos para elegir y perillas: se giran arrastrando, con la rueda o con las flechas, y con doble clic se
-  escribe el valor.
-- En las cabinas, el micrófono se arrastra frente al parlante para cambiar CENTER y DISTANCE.
-- **Pedal de expresión**: su tarjeta EXP está al final de la cadena, aparte (no procesa la señal), y el efecto que
-  mueve lleva la etiqueta EXP. En su página eliges qué controla: el **volumen** (con mínimo y máximo), **un
-  efecto** (cualquiera de los encendidos, o un modelo nuevo, y el parámetro) o **nada**, con un atajo para wah. A
-  la izquierda, el pedal visto de costado se inclina según su posición en vivo. Lo que hay que saber de la GE150:
+### GE150
 
-  - una asignación nueva **se activa al guardar el preset** (la página lo recuerda con un botón Guardar);
-  - mientras el pedal mueve un parámetro, ese parámetro sigue al pedal: al quitarle el control desde la página,
-    vuelve al valor que tenía antes;
-  - la pedalera solo informa la posición del pedal a través del parámetro que mueve: en volumen no se ve;
-  - el interruptor de punta del pedal activa y desactiva el control del parámetro, y la app lo sigue;
-  - la calibración se hace en la propia pedalera (menú EXP → CALIBRATE): no se puede iniciar ni leer por USB.
+- The **Effects** tab shows the signal chain from IN to OUT. Each tile shows the gear, model, and on/off LED. Click a tile to open the module.
+- Click a preset in the left-hand list to load it. To move a preset, drag it to its new position. The intervening presets shift by one slot. The editor asks for confirmation, makes a full backup, and displays progress while rewriting the slots.
+- Each module page has a large gear photo or illustration, a model gallery, and parameter knobs. Drag a knob, use the mouse wheel or arrow keys, or double-click to enter a value.
+- In the cabinet module, drag the microphone in front of the speaker to change CENTER and DISTANCE.
+- The **EXP** tile sits at the end of the chain. An EXP badge marks the effect it controls. Assign the expression pedal to volume with minimum and maximum levels, to a parameter of an enabled effect or a newly selected model, or to nothing. There is also a wah shortcut. The side view shows the pedal tilt when the GE150 reports its position.
+  - Save the preset to activate a new assignment. The EXP page has a Save button.
+  - A parameter follows the expression pedal while assigned. Removing the assignment on this page restores its previous value.
+  - The GE150 reports pedal position through the controlled effect parameter. Volume mode provides no position feedback.
+  - The toe switch toggles parameter control, and the editor follows it.
+  - Calibrate on the pedal under **EXP → CALIBRATE**. USB does not expose calibration control or readback.
 
-<p align="center"><img src="docs/img/exp.png" alt="Página del pedal de expresión moviendo el POSITION de un CRY WAH" width="900"></p>
+<p align="center"><img src="docs/img/exp.png" alt="Expression pedal page controlling the POSITION of a CRY WAH" width="900"></p>
 
-- Cada equipo se dibuja a partir del original (marca, colores, rejilla, perillas). Si prefieres una foto propia,
-  pon `<id>.jpg`, `.png` o `.webp` en `~/.local/share/ge150/photos/` (el `id` de cada equipo está en
-  `src/ge150/data/gear.json`) y se muestra en lugar del dibujo.
-- Pestaña **TONE3000**: el catálogo de IR de cabinas de [TONE3000](https://www.tone3000.com) dentro de la app. Al
-  elegir una IR aparece su ficha (imagen, autor, licencia, descripción y archivos) con la ranura de destino y
-  **Agregar a la pedalera**. Necesita `qt6-webengine`; sin él, el catálogo se abre en el navegador.
-- Botón **✦ IA** (Ctrl+K): panel lateral para pedir sonidos a Claude o Codex (ver más abajo).
-- **Ayuda → Acerca de**: versión, autor, licencia, información de tu sistema (para reportar problemas), dónde se
-  guardan tus datos y créditos.
+- Gear illustrations reflect the original equipment's colors, grille, and knobs. To use your own photo, place `<id>.jpg`, `<id>.png`, or `<id>.webp` in `~/.local/share/ge150/photos/`. Gear IDs are in [gear.json](src/ge150/data/gear.json).
+- Open the **TONE3000** tab to browse cabinet IRs. Select one to see its image, author, license, description, files, destination slot, and the **Add to pedal** action. The web catalog and descriptions come from [TONE3000](https://www.tone3000.com).
+- Open **✦ AI** with **Ctrl+K** to ask Claude or Codex for a sound.
+- **Help → About** shows the version, author, license, credits, data locations, and system information for bug reports.
+- On large displays, including 4K and 1440p, the editor scales up when the system does not. Choose **View → Interface size** to override the size after restarting. An explicit `QT_SCALE_FACTOR` takes precedence.
 
-## Línea de comandos
+The English interface covers the main editor, effect chain, expression pedal, settings, user IRs, information dialogs, AI assistant, and TONE3000 controls.
+
+## Command line
+
+The following examples use the GE150:
 
 ```bash
-ge150ctl probe                         # nombre y versión del firmware
-ge150ctl presets                       # los 200 nombres
-ge150ctl current                       # preset actual decodificado
-ge150ctl snapshot --out ge150.json     # copia de todo lo legible: hazla antes de escribir
-ge150ctl models delay                  # modelos de un módulo (sin pedalera)
+ge150ctl probe                         # Device name and firmware version
+ge150ctl presets                       # All 200 preset names
+ge150ctl current                       # Decoded active preset
+ge150ctl snapshot --out ge150.json     # Capture all readable state before writing
+ge150ctl models delay                  # List models without a connected pedal
 
-ge150ctl set reverb level 40           # en vivo (no se guarda)
-ge150ctl off mod / on mod
-ge150ctl type amp "65 US TW"           # o por número: type amp 2
+ge150ctl set reverb level 40           # Live edit
+ge150ctl off mod                       # Bypass modulation
+ge150ctl on mod                        # Enable modulation
+ge150ctl type amp "65 US TW"           # Or select by number: ge150ctl type amp 2
 ge150ctl select 12
 
 ge150ctl system                        # INPUT LEVEL, SCREEN, CAB SIM THRU, OTG LEVEL
-ge150ctl system-set input 0.5          # input|otg: dB (- = silencio); screen 0-20; cab-left|cab-right on/thru
-ge150ctl rhythm                        # caja de ritmos: estado, modo, estilo, BPM, volumen
-ge150ctl rhythm-set bpm 120            # state on/off, mode rhythm/metronome, style N, bpm, vol
+ge150ctl system-set input 0.5          # input/otg in dB (- for mute), screen 0–20, cab-left/cab-right on/thru
+ge150ctl rhythm                        # State, mode, style, BPM, volume
+ge150ctl rhythm-set bpm 120            # Other fields: state on/off, mode rhythm/metronome, style, vol
 
-ge150ctl save [--slot N] [--name X]    # persistentes: piden confirmación (o -y)
-ge150ctl rename 12 "Mi Preset"
+ge150ctl save [--slot N] [--name X]    # Persistent writes ask for confirmation unless -y is supplied
+ge150ctl rename 12 "My Preset"
 ge150ctl copy 12 150
-ge150ctl export 12 mi.mo | export all carpeta/
-ge150ctl import mi.mo 150
-ge150ctl ir-export carpeta/            # IR de usuario → WAV
-ge150ctl ir-upload 8 cab.wav           # WAV → ranura IR 8 (CAB 34)
+ge150ctl export 12 my.mo
+ge150ctl export all presets/
+ge150ctl import my.mo 150
+ge150ctl ir-export cabs/               # Export user IRs to WAV
+ge150ctl ir-upload 8 cab.wav           # Upload to IR slot 8 (CAB 34)
 ge150ctl ir-delete 8
-ge150ctl nr-upload 1 captura.amp       # experimental: la GE150 procesa NR (AMP 56-65), pero no hay .amp para ella
-ge150ctl backup GE150.mbf              # backup completo (solo lectura)
-ge150ctl restore GE150.mbf             # SOBRESCRIBE toda la pedalera
-ge150ctl factory-reset --backup antes.mbf  # BORRA TODO: valores de fábrica (pide «BORRAR TODO»)
+ge150ctl nr-upload 1 capture.amp       # Experimental: GE150 processes NR in AMP 56–65, but has no dedicated .amp files
+ge150ctl backup GE150.mbf              # Full, read-only backup
+ge150ctl restore GE150.mbf             # OVERWRITES the entire pedal
+ge150ctl factory-reset --backup before.mbf  # ERASES all presets and settings. The CLI asks for “BORRAR TODO”.
 
-ge150ctl ai "tono de Slash en Sweet Child O' Mine"   # asistente IA: aplica el tono en vivo (sin guardar)
-ge150ctl ai --dry-run --provider codex "clean con chorus de los 80"
+ge150ctl ai "Slash's lead tone on Sweet Child O' Mine"
+ge150ctl ai --dry-run --provider codex "an '80s clean chorus sound"
 
-ge150ctl hw-check --slots 198,199,200  # verifica en la pedalera real (editor cerrado); deja todo como estaba
-
-ge150ctl --sim <comando>               # cualquier comando contra el simulador
-ge150ctl --raw <comando>               # muestra cada reporte USB de 64 bytes
+ge150ctl hw-check --slots 198,199,200  # Run with the editor closed. The check restores its starting state.
+ge150ctl --sim <command>               # Run a command against the simulator
+ge150ctl --raw <command>               # Show each 64-byte USB report
 ```
 
-## Asistente de tono con IA
+## AI tone assistant
 
-`ge150ctl ai` le pide el tono a **Claude Code** (`claude`) o a **Codex** (`codex`), las herramientas de línea de
-comandos de las suscripciones de Claude y ChatGPT: no hace falta clave de API, usa la cuota de tu plan. Recibe el
-catálogo exacto de la GE150 (modelos, en qué equipo se basa cada uno y rangos) y tu preset actual, propone el patch
-completo y la app lo aplica en vivo; guárdalo con `ge150ctl save` si te gusta. Las herramientas se ejecutan sin
-acceso a archivos ni otras herramientas.
+`ge150ctl ai` sends your request to **Claude Code** (`claude`) or **Codex** (`codex`). It uses your signed-in CLI and plan quota without a separate API key. The request includes the GE150 model catalog, the equipment behind each model, supported parameter ranges, and your active preset. The assistant proposes a patch and the editor applies it live. Use `ge150ctl save` to keep it. The tone-proposal path runs without file or tool access.
 
-En la interfaz gráfica, el panel **✦ IA** (Ctrl+K) conversa con Claude o Codex, que cambian el sonido con las
-herramientas MCP de abajo: ves cada paso en el chat y en la pedalera, puedes seguir pidiendo ajustes ("un poco menos
-de ganancia"), **Deshacer** vuelve al sonido anterior y **Detener** corta la petición. La IA solo guarda un preset o
-carga una IR de TONE3000 si se lo pides, y siempre te pregunta antes en una ventana.
+In the GE150 **✦ AI** panel (**Ctrl+K**), the assistant can change the sound through MCP. Follow the steps in chat and on the pedal, then ask for refinements such as “a little less gain.” **Undo** restores the previous sound, and **Stop** interrupts the request. Saving a preset or loading a TONE3000 IR requires your request and confirmation in the editor.
 
-La pestaña **Asistente** sirve para cambiar varios presets a la vez ("baja el reverb a 20 en todos los Av83"): marcas
-presets en la lista, se lo pides a la IA o usas la edición manual (módulo, estado, modelo, un parámetro fijado o
-sumado), y los cambios quedan en **Cambios pendientes** (antes → después por módulo) hasta que aprietas **Aplicar**.
-**Deshacer última edición** vuelve a escribir los presets como estaban. El preset cargado con cambios sin guardar no
-se toca. Antes de escribir se hace solo un **backup completo** (`.mbf`, el mismo de *Archivo → Backup completo*) en
-`~/.local/share/ge150/backups/` (se guardan los últimos 20; *Archivo → Abrir carpeta de backups automáticos*); si el
-backup falla, no se escribe nada.
+To edit several GE150 presets at once, open **Assistant**, select the presets, and ask for a change such as “set reverb to 20 on all the Av83 presets.” You can also edit manually by module, enabled state, model, or parameter, using an absolute value or an offset. Review the before-and-after values in **Pending changes** and click **Apply**. **Undo last edit** writes the previous presets back. The editor skips an active preset with unsaved changes.
 
-<p align="center"><img src="docs/img/asistente.png" alt="Pestaña Asistente con cambios pendientes" width="900"></p>
+Before writing a batch, the editor makes a full `.mbf` backup under `~/.local/share/ge150/backups/` and keeps the latest 20. Use **File → Open automatic backups folder** to find them. A failed backup cancels the write.
 
-Los dos chats guardan sus conversaciones: el botón del reloj abre el historial y, al abrir una, la IA retoma la
-conversación y la pedalera carga el preset de esa conversación.
+<p align="center"><img src="docs/img/asistente.png" alt="Assistant tab showing pending preset changes" width="900"></p>
 
-### Tus guitarras
+Both GE150 chats save conversation history. Click the clock to reopen a chat, resume the conversation, and return to its associated preset. The **Pocket Master** tab has its own tone assistant and chat history. For example, ask it to put a Flanger in FX2 before the amp, then review the proposed changes.
 
-En *Herramientas → Mis guitarras…* registras las guitarras que tienes: escribes marca, modelo y número de serie e
-**Identificar con IA** completa la ficha de fábrica (año, país, maderas, mástil, escala, pastillas, controles,
-puente, cuerdas) y busca su foto. Cada dato indica qué tan seguro es (**oficial**, **verificado**, **probable** o
-**deducido**); revisa los datos y corrígelos antes de guardar.
+### Your guitars
 
-Con **Usar esta guitarra** (o el selector de guitarra en el chat) la IA sabe con qué estás tocando: no es lo mismo
-pedir "un crunch bluesero" con una semihueca de humbuckers que con una Strat de single coils, así que ajusta la
-ganancia, la ecualización y el resto del preset a tus pastillas y tu guitarra.
+Open **Tools → My guitars** and enter a guitar's make, model, and serial number. **Identify with AI** fills in factory specifications and searches for a photo. The profile covers year, country, woods, neck, scale length, pickups, controls, bridge, and strings. Each fact has a confidence label: official, verified, probable, or inferred. Review the details before saving.
 
-<p align="center"><img src="docs/img/guitarras.png" alt="Ventana Mis guitarras con una ficha identificada por la IA" width="900"></p>
+Select **Use this guitar**, or choose a guitar in chat, to tailor suggestions to the instrument. A blues crunch for a semi-hollow guitar with humbuckers may call for different gain and EQ from a Strat with single-coil pickups.
 
-### La pedalera como servidor MCP
+<p align="center"><img src="docs/img/guitarras.png" alt="My guitars window with an AI-identified guitar profile" width="900"></p>
 
-`ge150-mcp` expone la pedalera a cualquier cliente MCP (Claude Code, Codex…) con herramientas para leer el catálogo,
-el preset actual, los presets guardados, las IR de usuario y los ajustes, y para cambiar el sonido en vivo
-(`set_module`, `apply_patch`, `undo`, `select_preset`). Con TONE3000 también busca y descarga IR de cabinas
-(`tone3000_search`, `tone3000_get`, `load_tone3000_ir`).
+### Using the GE150 as an MCP server
+
+`ge150-mcp` gives MCP clients access to the catalog, active and stored presets, user IRs, and settings. Clients can edit the live sound with `set_module`, `apply_patch`, `undo`, and `select_preset`. TONE3000 tools include `tone3000_search`, `tone3000_get`, and `load_tone3000_ir`.
 
 ```bash
-.venv/bin/pip install -e '.[ai]'       # SDK de MCP
-ge150ctl mcp-install                   # registra el servidor en Claude Code y/o Codex
-claude "ponme el tono de Gilmour en el solo de Comfortably Numb"
-codex "un clean funk tipo Nile Rodgers"
+.venv/bin/pip install -e '.[ai]'       # Install the MCP SDK from the checkout
+ge150ctl mcp-install                   # Register with Claude Code or Codex
+claude "Give me Gilmour's lead tone on Comfortably Numb"
+codex "A clean funk sound like Nile Rodgers"
 ```
 
-Con el editor gráfico abierto, `ge150-mcp` se conecta a él (solo un programa puede usar la pedalera): ves cada
-cambio de la IA al instante y nada se escribe en la memoria de la pedalera (`save_preset`, `load_tone3000_ir`) sin
-que lo confirmes en una ventana del editor. Sin el editor abierto, `ge150-mcp` abre la pedalera directamente y
-esas dos herramientas se rechazan. La IA nunca restaura, resetea ni actualiza el firmware.
+With the graphical editor open, the MCP server connects to it so only one process owns the pedal. You see live edits immediately. Writing a preset or loading a TONE3000 IR requires confirmation in the editor. With the editor closed, the server opens the pedal directly and rejects those two operations. The assistant has no restore, factory-reset, or firmware-update tools.
 
-## Cabinas de TONE3000
+## TONE3000 cabinets
 
-Descarga IR de cabinas de [TONE3000](https://www.tone3000.com) y cárgalas en las ranuras de usuario (CAB 27-36),
-desde la pestaña TONE3000 de la app, desde la línea de comandos o pidiéndoselo a la IA.
-Una vez: copia la clave publicable (*Publishable Key*, `t3k_pub_…`) de los ajustes de API de tu cuenta de TONE3000.
-No hace falta registrar redirects: TONE3000 siempre acepta `http://127.0.0.1`. La *Secret Key* no se usa; no la
-compartas.
+Browse [TONE3000](https://www.tone3000.com) for cabinet IRs and load them into GE150 user slots CAB 27–36 from the GUI, CLI, or assistant. For first-time setup, copy the **Publishable Key** (`t3k_pub_…`) from your TONE3000 account's API settings. The login uses `http://127.0.0.1` for its redirect. Keep your **Secret Key** private; the editor uses the publishable key.
 
-<p align="center"><img src="docs/img/tone3000.png" alt="Pestaña TONE3000 con el catálogo y la ficha de una IR" width="900"></p>
+<p align="center"><img src="docs/img/tone3000.png" alt="TONE3000 catalog and details for a cabinet IR" width="900"></p>
 
 ```bash
-ge150ctl t3k-key t3k_pub_…               # guarda tu clave publicable
-ge150ctl t3k-login                    # inicia sesión en el navegador
-ge150ctl t3k-load 4                   # elige una IR en el catálogo de TONE3000 y la carga en la ranura 4
-ge150ctl t3k-load 4 --tone 12345      # o directo por id de tono
-ge150ctl t3k-status                   # sesión e IR descargadas (autor y licencia)
+ge150ctl t3k-key t3k_pub_…            # Store your publishable key
+ge150ctl t3k-login                    # Sign in through the browser
+ge150ctl t3k-load 4                   # Choose an IR and load it into slot 4
+ge150ctl t3k-load 4 --tone 12345      # Load a tone by ID
+ge150ctl t3k-status                   # Show the session and downloaded IRs, with author and license
 ```
 
-Al elegir un CAB de usuario en la pestaña Efectos se ve de qué IR de TONE3000 viene. Se muestran autor y licencia
-de cada IR; respétala (por ejemplo, `cc-by-nc` = solo uso no comercial). Las IR
-descargadas quedan en `~/.cache/ge150/tone3000/` y no se versionan.
+Select a user CAB in **Effects** to see the source IR, author, and license. Follow the license terms (for example, `cc-by-nc` permits noncommercial use only). Downloaded IRs are cached under `~/.cache/ge150/tone3000/` and are excluded from version control.
 
-## Desarrollo
+## Development
 
 ```bash
-.venv/bin/python -m pytest              # incluye tests de la GUI en modo offscreen
+.venv/bin/python -m pytest             # Includes offscreen GUI tests
 .venv/bin/ruff check src tests tools
 .venv/bin/mypy
-python3 -I tools/build_catalog.py       # regenera src/ge150/data/effects.json desde reference/
+python3 -I tools/build_catalog.py      # Rebuild src/ge150/data/effects.json from reference/
 ```
 
-La interfaz usa el español por defecto. Para añadir otro idioma, crea un catálogo JSON
-en `src/ge150/data/translations/` con el código del idioma como nombre de archivo,
-por ejemplo `fr.json`. Las claves son los textos originales marcados con `tr()`.
-Mantén los nombres de los parámetros como `{slot}` en los mensajes traducidos.
-Las entradas que falten se muestran en español. Prueba el catálogo con
-`ge150 --sim --language fr`.
+The GUI defaults to English. To add a language, create a JSON catalog in `src/ge150/data/translations/`, named for the language code (for example, `fr.json`). Keys are the original Spanish strings marked with `tr()`. Preserve named placeholders such as `{slot}`. Missing translations fall back to Spanish. Test with `ge150plus --sim --language fr`. Use `ge150plus --language uk` for the Ukrainian editor, assistant, and TONE3000 controls.
 
-El catálogo ucraniano se carga con `ge150 --language uk` y cubre el editor principal, el
-asistente y los controles y diálogos de TONE3000.
+Project convention limits each source file to 1,000 lines. See section 0 of the [project plan](plan.md). Manufacturer reference material in `reference/` is excluded from version control.
 
-Regla del proyecto: ningún archivo de código supera 1000 líneas (ver `plan.md` §0).
-El material del fabricante (`reference/`) no se versiona.
+## License
 
-## Licencia
-
-[MIT](LICENSE). El software oficial de Mooer y su material (`reference/`) no forman parte del proyecto ni se
-distribuyen aquí.
+[MIT](LICENSE). Mooer's official software and reference materials are distributed separately.
