@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtCore import QCoreApplication  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox  # noqa: E402
 
 from ge150.i18n import set_language  # noqa: E402
 from ge150.pocket_master.protocol import (  # noqa: E402
@@ -149,6 +150,38 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     pocket.load_button.click()
     assert wait(lambda: consent == [None, b"unsaved live record"])
     assert wait(lambda: "P02 Tone 1" in pocket.active.text())
+
+
+def test_pocket_master_save_and_restore_use_explicit_destinations(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    presets = tuple(PresetName(i, f"Tone {i}") for i in range(100))
+    snapshot = Snapshot("2.2.1", presets, 0, ())
+    commands: list[tuple[int, str | Path]] = []
+    monkeypatch.setattr(pocket_master_page, "open_usb", lambda: nullcontext(object()))
+    monkeypatch.setattr(pocket_master_page, "read_usb_snapshot", lambda: snapshot)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **kw: ("Bass", True))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: ("backup.zip", ""))
+
+    def write(_: object, slot: int, source: str | Path) -> tuple[Snapshot, Path | None]:
+        commands.append((slot, source))
+        return snapshot, None
+
+    monkeypatch.setattr(pocket_master_page, "save_with_backup", write)
+    monkeypatch.setattr(pocket_master_page, "restore_with_backup", write)
+    window.add_pocket_master()
+    window.show()
+    pocket = window.device_tabs.widget(1)
+    assert isinstance(pocket, pocket_master_page.PocketMasterPage)
+    window.device_tabs.setCurrentWidget(pocket)
+    assert wait(lambda: pocket.save_button.isEnabled())
+    pocket.save_button.click()
+    assert wait(lambda: not pocket.runner.busy and commands == [(0, "Bass")])
+    pocket.presets.setCurrentRow(52)
+    assert not pocket.restore_button.isEnabled()  # F01
+    pocket.presets.setCurrentRow(2)
+    pocket.restore_button.click()  # P02
+    assert wait(lambda: not pocket.runner.busy and commands[-1] == (1, Path("backup.zip")))
 
 
 def test_english_catalog_translates_editor_widgets(request: pytest.FixtureRequest) -> None:

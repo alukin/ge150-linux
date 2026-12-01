@@ -1,11 +1,14 @@
 """Pocket Master protocol tests with a scripted MIDI peer."""
 
 from collections import deque
+from collections.abc import Sequence
+from pathlib import Path
 from struct import pack
+from zipfile import ZipFile
 
 import pytest
 
-from ge150.pocket_master import protocol
+from ge150.pocket_master import backups, protocol, prst
 
 
 def frame(index: int, count: int, fragment: bytes) -> bytes:
@@ -25,14 +28,15 @@ def tlv(tag: int, value: bytes) -> bytes:
 
 
 class ScriptedMidi:
-    def __init__(self, exchanges: list[tuple[bytes, list[bytes]]]) -> None:
+    def __init__(self, exchanges: Sequence[tuple[bytes | tuple[int, int, bytes], list[bytes]]],
+                 ) -> None:
         self.exchanges = deque(exchanges)
         self.pending: deque[bytes] = deque()
 
     def send(self, message: bytes) -> None:
         assert not self.pending
         field, frames = self.exchanges.popleft()
-        assert protocol._decode(message) == (1, 0, field)
+        assert protocol._decode(message) == ((1, 0, field) if isinstance(field, bytes) else field)
         self.pending.extend(frames)
 
     def receive(self, timeout: float) -> bytes | None:
@@ -154,3 +158,107 @@ def test_bypass_uses_module_id_and_checks_readback() -> None:
     snapshot = protocol.set_module_enabled(midi, "EQ", True, 0)
     assert snapshot.chain[5].enabled
     assert not midi.exchanges
+
+
+def stored_record(live: bytes, name: bytes = b"Tone") -> bytes:
+    if len(live) != 474:
+        live += tlv(3, bytes(474 - len(live) - 4))
+    return prst.RECORD_PREFIX + name.ljust(prst.NAME_SIZE, b"\x00") + live
+
+
+def stored_exchange(slot: int, record: bytes) -> tuple[bytes, list[bytes]]:
+    return protocol.STORED + pack("<I", slot), reply(protocol.STORED, record)
+
+
+def test_prst_round_trip_and_corrupt_input() -> None:
+    record = stored_record(live_record())
+    data = prst.encode(record)
+    assert len(data) == 515 and prst.decode(data) == record
+    with pytest.raises(ValueError, match="checksum"):
+        prst.decode(data[:-1] + bytes((data[-1] ^ 1,)))
+
+
+def test_backup_archive_replaces_output_only_after_complete_read(tmp_path: Path) -> None:
+    output = tmp_path / "presets.zip"
+    output.write_bytes(b"existing backup")
+    record = stored_record(live_record())
+    broken = ScriptedMidi([stored_exchange(0, record), (protocol.STORED + pack("<I", 1), [])])
+    with pytest.raises(protocol.PocketMasterError, match="Timed out"):
+        backups.backup_user_presets(broken, output)
+    assert output.read_bytes() == b"existing backup"
+    assert list(tmp_path.iterdir()) == [output]
+
+    complete = ScriptedMidi([stored_exchange(slot, record) for slot in range(50)])
+    backups.backup_user_presets(complete, output)
+    assert prst.decode(backups.read_backup(output, 49)) == record
+    with ZipFile(output) as archive:
+        assert len(archive.namelist()) == 50
+
+
+def test_save_does_not_send_write_if_local_backup_fails() -> None:
+    old = stored_record(live_record())
+    new = stored_record(live_record(6), b"New")
+    midi = ScriptedMidi([*live_exchange(0, new[20:]), stored_exchange(0, old)])
+
+    def fail(_: bytes) -> None:
+        raise OSError("backup directory read-only")
+
+    with pytest.raises(OSError, match="read-only"):
+        protocol.save_current_preset(midi, 0, b"New", fail)
+    assert not midi.exchanges
+
+
+def test_save_verifies_active_destination_and_complete_readback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    old = stored_record(live_record())
+    new = stored_record(live_record(6), b"New")
+    live = new[prst.LIVE_OFFSET:]
+    valid = ScriptedMidi([
+        *live_exchange(0, live), stored_exchange(0, old),
+        stored_exchange(0, old), *live_exchange(0, live),
+        (b"\x11\x4a" + pack("<I10s", 0, b"New"), reply(b"\x14\x08", b"\x00")),
+        stored_exchange(0, new),
+        *directory_exchange(), *live_exchange(0, live),
+    ])
+    snapshot, path = backups.save_with_backup(valid, 0, "New")
+    assert snapshot.active_slot == 0 and not valid.exchanges
+    assert path is not None and prst.decode(path.read_bytes()) == old
+    assert path.parent == tmp_path / "ge150" / "pocket-master" / "backups"
+
+    for factory_slot in (50, 99):
+        with pytest.raises(protocol.PocketMasterError, match="user slot"):
+            protocol.save_current_preset(ScriptedMidi([]), factory_slot, b"New", lambda _: None)
+
+
+def test_restore_sends_documented_frames_and_requires_terminal_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(protocol, "sleep", lambda _: None)
+    old = stored_record(live_record())
+    new = stored_record(live_record(6))
+    data = prst.encode(new)
+    wire = b"\x11\x4f" + pack("<I", 0) + data[4:]
+    chunks = [wire[i:i + 19] for i in range(0, len(wire), 19)]
+    before = [
+        stored_exchange(0, old), *live_exchange(1, old[20:]),
+        stored_exchange(0, old), *live_exchange(1, old[20:]),
+    ]
+    frames = [((28, index, part), []) for index, part in enumerate(chunks[:-1])]
+    previous = []
+    successful = ScriptedMidi([
+        *before, *frames,
+        ((28, 27, chunks[-1]), [*reply(b"\x14\x08", b"\x00"), *reply(b"\x14\x08", b"\x01")]),
+        stored_exchange(0, new), *directory_exchange(), *live_exchange(1, old[20:]),
+    ])
+    result = protocol.restore_preset(successful, 0, data, previous.append)
+    assert result.active_slot == 1 and previous == [old]
+    assert not successful.exchanges
+
+    stopped = ScriptedMidi([
+        *before, *frames, ((28, 27, chunks[-1]), reply(b"\x14\x08", b"\x00")),
+    ])
+    with pytest.raises(protocol.PocketMasterError, match="did not confirm completion"):
+        protocol.restore_preset(stopped, 0, data, previous.append)
+    assert not stopped.exchanges

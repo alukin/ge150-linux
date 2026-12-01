@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 from math import isfinite
+from pathlib import Path
+from typing import TypeVar
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
@@ -12,8 +14,10 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -30,8 +34,10 @@ from PySide6.QtWidgets import (
 
 from ge150.i18n import tr
 from ge150.pocket_master.alsa import open_usb, read_usb_snapshot
+from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
 from ge150.pocket_master.catalog import Parameter, get_model
 from ge150.pocket_master.protocol import (
+    USER_PRESET_COUNT,
     MidiTransport,
     ModuleState,
     PocketMasterError,
@@ -44,15 +50,17 @@ from ge150.pocket_master.protocol import (
 )
 from ge150.ui.worker import TaskRunner
 
+_Result = TypeVar("_Result")
 
-def _run(operation: Callable[[], Snapshot]) -> Snapshot | PocketMasterError:
+
+def _run(operation: Callable[[], _Result]) -> _Result | PocketMasterError:
     try:
         return operation()
     except PocketMasterError as exc:
         return exc
 
 
-def _with_usb(operation: Callable[[MidiTransport], Snapshot]) -> Snapshot:
+def _with_usb(operation: Callable[[MidiTransport], _Result]) -> _Result:
     with open_usb() as transport:
         return operation(transport)
 
@@ -67,8 +75,12 @@ class PocketMasterPage(QWidget):
         self.connection.setWordWrap(True)
         self.refresh_button = QPushButton(tr("Volver a leer la pedalera"))
         self.refresh_button.clicked.connect(self.refresh)
+        self.backup_button = QPushButton(tr("Respaldar presets de usuario…"))
+        self.backup_button.clicked.connect(self._backup_presets)
+        self.backup_button.setEnabled(False)
         toolbar = QHBoxLayout()
         toolbar.addWidget(self.connection, 1)
+        toolbar.addWidget(self.backup_button)
         toolbar.addWidget(self.refresh_button)
 
         self.search = QLineEdit()
@@ -77,21 +89,31 @@ class PocketMasterPage(QWidget):
         self.presets = QListWidget()
         self.presets.setAccessibleName(tr("Presets"))
         self.search.textChanged.connect(self._filter)
-        self.presets.currentItemChanged.connect(self._update_load_button)
+        self.presets.currentItemChanged.connect(self._update_preset_actions)
         self.presets.itemActivated.connect(self._load_selected)
         self.load_button = QPushButton(tr("Cargar preset"))
         self.load_button.setEnabled(False)
         self.load_button.clicked.connect(self._load_selected)
+        self.restore_button = QPushButton(tr("Restaurar preset…"))
+        self.restore_button.setEnabled(False)
+        self.restore_button.clicked.connect(self._restore_selected)
         left = QWidget()
         sidebar = QVBoxLayout(left)
         sidebar.setContentsMargins(0, 0, 0, 0)
         sidebar.addWidget(self.search)
         sidebar.addWidget(self.presets)
         sidebar.addWidget(self.load_button)
+        sidebar.addWidget(self.restore_button)
 
         self.active = QLabel()
         self.active.setTextFormat(Qt.TextFormat.PlainText)
         self.active.setObjectName("presetName")
+        self.save_button = QPushButton(tr("Guardar preset activo…"))
+        self.save_button.setEnabled(False)
+        self.save_button.clicked.connect(self._save_active)
+        header = QHBoxLayout()
+        header.addWidget(self.active, 1)
+        header.addWidget(self.save_button)
         self.chain = QTableWidget(0, 3)
         self.chain.setAccessibleName(tr("Cadena de efectos"))
         self.chain.setHorizontalHeaderLabels([tr("Módulo"), tr("Estado"), tr("Modelo")])
@@ -120,7 +142,7 @@ class PocketMasterPage(QWidget):
         right = QWidget()
         detail = QVBoxLayout(right)
         detail.setContentsMargins(0, 0, 0, 0)
-        detail.addWidget(self.active)
+        detail.addLayout(header)
         detail.addWidget(self.chain)
         detail.addWidget(self.parameter_controls)
         columns = QSplitter(Qt.Orientation.Horizontal)
@@ -148,19 +170,30 @@ class PocketMasterPage(QWidget):
         self.presets.setEnabled(not busy)
         self.chain.setEnabled(not busy)
         self.parameter_controls.setEnabled(not busy)
-        self._update_load_button()
+        self._update_preset_actions()
 
     def _selected_preset(self) -> PresetName | None:
         item = self.presets.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
-    def _update_load_button(self) -> None:
+    def _update_preset_actions(self) -> None:
         preset = self._selected_preset()
-        self.load_button.setEnabled(
-            not self.runner.busy and self.snapshot is not None and preset is not None
-            and not self.presets.currentItem().isHidden()
-            and preset.slot != self.snapshot.active_slot
+        snapshot = self.snapshot
+        ready = not self.runner.busy and snapshot is not None
+        selected = (
+            preset if preset is not None and not self.presets.currentItem().isHidden() else None
         )
+        self.load_button.setEnabled(
+            ready and selected is not None and snapshot is not None
+            and selected.slot != snapshot.active_slot,
+        )
+        self.restore_button.setEnabled(
+            ready and selected is not None and selected.slot < USER_PRESET_COUNT,
+        )
+        self.save_button.setEnabled(
+            ready and snapshot is not None and snapshot.active_slot < USER_PRESET_COUNT,
+        )
+        self.backup_button.setEnabled(ready)
 
     def _load_selected(self) -> None:
         preset = self._selected_preset()
@@ -198,6 +231,80 @@ class PocketMasterPage(QWidget):
             slot = self.snapshot.active_slot
             self._edit(lambda transport: set_module_enabled(transport, name, enabled, slot),
                        self._display)
+
+    def _backup_presets(self) -> None:
+        dialog = QFileDialog(
+            self, tr("Respaldar presets de usuario…"), "pocket-master-presets.zip", "ZIP (*.zip)",
+        )
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setDefaultSuffix("zip")
+        if not dialog.exec():
+            return
+        path = Path(dialog.selectedFiles()[0])
+        self.connection.setText(tr("Respaldando los presets de usuario de Pocket Master…"))
+        self.runner.run(
+            partial(_with_usb, lambda transport: backup_user_presets(transport, path)),
+            lambda _: self.connection.setText(tr("Backup guardado en {path}", path=path)),
+            self._storage_error,
+        )
+
+    def _save_active(self) -> None:
+        if self.snapshot is None or not self.save_button.isEnabled():
+            return
+        preset = self.snapshot.presets[self.snapshot.active_slot]
+        name, accepted = QInputDialog.getText(
+            self, tr("Guardar preset activo…"),
+            tr("Sobrescribir {slot} con el sonido actual. Nombre (1 a 10 bytes UTF-8):",
+               slot=preset.label),
+            text=preset.name,
+        )
+        if accepted:
+            self._write_preset(
+                preset, lambda transport: save_with_backup(transport, preset.slot, name),
+            )
+
+    def _restore_selected(self) -> None:
+        preset = self._selected_preset()
+        if preset is None or not self.restore_button.isEnabled():
+            return
+        source, _ = QFileDialog.getOpenFileName(
+            self, tr("Restaurar preset…"), "", "Pocket Master (*.prst *.zip)",
+        )
+        if not source:
+            return
+        answer = QMessageBox.question(
+            self, tr("Restaurar preset…"),
+            tr("¿Sobrescribir el preset guardado {slot}? Se creará una copia local primero.",
+               slot=preset.label),
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._write_preset(
+                preset, lambda transport: restore_with_backup(transport, preset.slot, Path(source)),
+            )
+
+    def _storage_error(self, message: str) -> None:
+        self.connection.setText(tr("Error de Pocket Master: {reason}", reason=message))
+
+    def _write_preset(
+        self, preset: PresetName,
+        operation: Callable[[MidiTransport], tuple[Snapshot, Path | None]],
+    ) -> None:
+        if self.runner.busy:
+            return
+
+        def finished(result: tuple[Snapshot, Path | None] | PocketMasterError) -> None:
+            if isinstance(result, PocketMasterError):
+                self._display_error(str(result))
+                return
+            snapshot, backup = result
+            self._display(snapshot)
+            message = tr("Preset guardado verificado en {slot}", slot=preset.label)
+            if backup is not None:
+                message += "\n" + tr("Backup guardado en {path}", path=backup)
+            self.connection.setText(message)
+
+        self.connection.setText(tr("Guardando preset en {slot}…", slot=preset.label))
+        self.runner.run(partial(_run, partial(_with_usb, operation)), finished, self._display_error)
 
     def _selected_module(self) -> ModuleState | None:
         row = self.chain.currentRow()
@@ -242,6 +349,7 @@ class PocketMasterPage(QWidget):
         self.presets.clear()
         self.chain.setRowCount(0)
         self.parameter_controls.hide()
+        self._update_preset_actions()
         self.connection.setText(tr("Pocket Master no disponible. {reason}", reason=message))
 
     def _display(self, result: Snapshot | PocketMasterError) -> None:
@@ -304,4 +412,4 @@ class PocketMasterPage(QWidget):
             item = self.presets.item(row)
             heading = item.flags() == Qt.ItemFlag.NoItemFlags
             item.setHidden(bool(query) and (heading or query not in item.text().casefold()))
-        self._update_load_button()
+        self._update_preset_actions()

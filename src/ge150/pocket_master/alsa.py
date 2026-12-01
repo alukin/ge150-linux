@@ -50,13 +50,21 @@ def open_usb() -> Iterator[MidiTransport]:
 
             class SequencerTransport:
                 def send(self, message: bytes) -> None:
-                    client.event_output(SysExEvent(message), port=port)
-                    client.drain_output()
+                    try:
+                        client.event_output(SysExEvent(message), port=port)
+                        client.drain_output()
+                    except ALSAError as exc:
+                        raise PocketMasterError(f"Pocket Master MIDI send failed: {exc}") from exc
 
                 def receive(self, timeout: float) -> bytes | None:
                     deadline = monotonic() + timeout
                     while (remaining := deadline - monotonic()) > 0:
-                        event = client.event_input(timeout=remaining)
+                        try:
+                            event = client.event_input(timeout=remaining)
+                        except ALSAError as exc:
+                            raise PocketMasterError(
+                                f"Pocket Master MIDI receive failed: {exc}",
+                            ) from exc
                         if event is None:
                             break
                         if isinstance(event, SysExEvent):

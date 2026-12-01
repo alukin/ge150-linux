@@ -13,7 +13,9 @@ from struct import pack, unpack
 from time import monotonic, sleep
 from typing import Protocol
 
+from ge150.pocket_master import prst
 from ge150.pocket_master.catalog import get_model
+from ge150.pocket_master.prst import crc8 as _crc8
 
 SETTINGS = b"\x12\x10"
 DIRECTORY = b"\x12\x40"
@@ -71,17 +73,8 @@ class Snapshot:
     chain: tuple[ModuleState, ...]
 
 
-def _crc8(data: bytes) -> int:
-    crc = 0
-    for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 0xFF
-    return crc
-
-
-def _encode(field: bytes) -> bytes:
-    body = bytes((1, 0, len(field))) + field
+def _encode(field: bytes, count: int = 1, index: int = 0) -> bytes:
+    body = bytes((count, index, len(field))) + field
     record = bytes((_crc8(body),)) + body
     nibbles = bytes(nibble for byte in record for nibble in (byte >> 4, byte & 0x0F))
     return b"\xF0" + nibbles + b"\xF7"
@@ -302,3 +295,99 @@ def set_parameter(
 
     return _confirm_change(transport, matches,
                            "The Pocket Master did not confirm the parameter change")
+
+
+def read_stored_preset(transport: MidiTransport, slot: int) -> bytes:
+    if not 0 <= slot < PRESET_COUNT:
+        raise PocketMasterError("Invalid Pocket Master preset slot")
+    record = _read(transport, STORED, pack("<I", slot))
+    try:
+        prst.validate_record(record)
+    except ValueError as exc:
+        raise PocketMasterError(str(exc)) from exc
+    return record
+
+
+def _user_slot(slot: int) -> None:
+    if not 0 <= slot < USER_PRESET_COUNT:
+        raise PocketMasterError("Select a Pocket Master user slot (P01-P50)")
+
+
+def _verify_stored_preset(transport: MidiTransport, slot: int, expected: bytes) -> None:
+    deadline = monotonic() + 1.5
+    while read_stored_preset(transport, slot) != expected:
+        if monotonic() >= deadline:
+            raise PocketMasterError("The Pocket Master stored preset did not match the request")
+        sleep(0.05)
+
+
+def save_current_preset(
+    transport: MidiTransport, slot: int, name: bytes, backup: Callable[[bytes], None],
+) -> Snapshot:
+    """Save the active live buffer to its own user slot after a local backup."""
+    _user_slot(slot)
+    if not 1 <= len(name) <= 10 or b"\x00" in name:
+        raise PocketMasterError("Preset name must contain 1-10 UTF-8 bytes")
+    try:
+        name.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PocketMasterError("Invalid UTF-8 preset name") from exc
+    active, live = _read_live(transport)
+    if active != slot:
+        raise PocketMasterError("The active Pocket Master preset changed. Refresh and try again.")
+    if len(live) != prst.RECORD_SIZE - prst.LIVE_OFFSET:
+        raise PocketMasterError("Unsupported Pocket Master live preset format")
+    previous = read_stored_preset(transport, slot)
+    expected = prst.RECORD_PREFIX + name.ljust(prst.NAME_SIZE, b"\x00") + live
+    if expected != previous:
+        backup(previous)
+        if read_stored_preset(transport, slot) != previous or _read_live(transport) != (slot, live):
+            raise PocketMasterError("The Pocket Master preset changed before it could be saved")
+        _send_change(transport, b"\x11\x4A" + pack("<I", slot) + name.ljust(10, b"\x00"))
+        _verify_stored_preset(transport, slot, expected)
+    return read_snapshot(transport)
+
+
+def _send_restore(transport: MidiTransport, slot: int, data: bytes) -> None:
+    message = b"\x11\x4F" + pack("<I", slot) + data[4:]
+    chunks = [message[i:i + MAX_FRAGMENT_SIZE] for i in range(0, len(message), MAX_FRAGMENT_SIZE)]
+    for index, chunk in enumerate(chunks):
+        transport.send(_encode(chunk, len(chunks), index))
+        sleep(0.01)
+
+    deadline = monotonic() + 2.0
+    while (remaining := deadline - monotonic()) > 0:
+        incoming = transport.receive(remaining)
+        if incoming is None:
+            break
+        _, index, body = _decode(incoming)
+        if index == 0 and body.startswith(b"\x14\x08"):
+            if body == b"\x14\x08\x01":
+                return
+            if body != b"\x14\x08\x00":
+                raise PocketMasterError("The Pocket Master rejected the preset restore")
+    raise PocketMasterError("The Pocket Master did not confirm completion of the preset restore")
+
+
+def restore_preset(
+    transport: MidiTransport, slot: int, data: bytes, backup: Callable[[bytes], None],
+) -> Snapshot:
+    _user_slot(slot)
+    try:
+        expected = prst.decode(data)
+    except ValueError as exc:
+        raise PocketMasterError(str(exc)) from exc
+    if not all(block.parameters for block in _chain(expected[prst.LIVE_OFFSET:])):
+        raise PocketMasterError("Unsupported Pocket Master preset parameter layout")
+    previous = read_stored_preset(transport, slot)
+    if previous != expected:
+        active, live = _read_live(transport)
+        if active == slot and live != previous[prst.LIVE_OFFSET:]:
+            raise PocketMasterError("The destination preset has unsaved live changes")
+        backup(previous)
+        if (read_stored_preset(transport, slot) != previous
+                or _read_live(transport) != (active, live)):
+            raise PocketMasterError("The Pocket Master preset changed before it could be restored")
+        _send_restore(transport, slot, data)
+        _verify_stored_preset(transport, slot, expected)
+    return read_snapshot(transport)

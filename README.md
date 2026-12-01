@@ -191,8 +191,13 @@ La pestaña **Pocket Master · Bajo** muestra los 100 presets y la cadena de efe
 de una Sonicake Pocket Master conectada por USB MIDI. Busca un preset y usa **Cargar preset**
 para cambiar al sonido seleccionado. La app pide confirmación si detecta cambios sin guardar.
 Puedes activar y desactivar módulos compatibles. Para los modelos con parámetros disponibles,
-selecciona el módulo y usa **Aplicar en vivo**. Estos cambios afectan al sonido actual y se
-pueden guardar desde la pedalera. Usa **Volver a leer la pedalera** para actualizar la vista.
+selecciona el módulo y usa **Aplicar en vivo**. **Guardar preset activo** escribe el sonido
+actual en su ranura de usuario. **Respaldar presets de usuario** exporta las 50 ranuras en
+un ZIP con archivos `.prst`. Para **Restaurar preset**, selecciona la ranura de destino y
+abre un archivo `.prst` o el ZIP (se toma el archivo de esa misma ranura). Antes de
+sobrescribir, la app guarda el preset anterior en
+`~/.local/share/ge150/pocket-master/backups/` o su equivalente en `XDG_DATA_HOME`.
+La copia contiene presets. Las ranuras de IR y capturas de amplificador se gestionan aparte.
 Estas funciones están disponibles sin internet, también cuando la GE150 está desconectada.
 
 Para habilitar el acceso MIDI en una instalación desde este repositorio, instala
