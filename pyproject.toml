@@ -35,7 +35,7 @@ dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
 [project.urls]
 Homepage = "https://github.com/alukin/ge150-linux"
 Repository = "https://github.com/alukin/ge150-linux"
-Changelog = "https://github.com/alukin/ge150-linux/blob/dual-pedal-editor/CHANGELOG.md"
+Changelog = "https://github.com/alukin/ge150-linux/blob/dual-pedal-editor-compact/CHANGELOG.md"
 Issues = "https://github.com/alukin/ge150-linux/issues"
 
 [project.scripts]
