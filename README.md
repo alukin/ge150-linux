@@ -42,6 +42,18 @@ The GE150 implementation has been [verified on hardware running firmware V1.3.8]
 
 ## Features
 
+Each pedal has its own tab. You can browse presets and edit sounds offline, and create Linux desktop shortcuts on first launch.
+
+### Sonicake Pocket Master features
+
+- Connect over USB MIDI or Bluetooth MIDI. Browse all 100 presets and click one to load it.
+- Turn a knob to hear the change as you play. Enable or bypass effects, or swap the model in a block, such as replacing a compressor in FX2 with a Flanger.
+- Drag NR, FX1, FX2, DLY, or RVB to a new position in the illustrated signal chain. DRV, AMP, IR, and EQ stay together in that order.
+- Ask Claude Code or Codex for a tone change, such as “put a Flanger in FX2 before the amp.” Review the proposed model and chain order before applying them.
+- Back up all 50 user presets as a ZIP of `.prst` files over USB or Bluetooth. Use USB to save the active sound to its user slot or restore a preset from a file or backup.
+
+### Mooer GE150 features
+
 - Browse the GE150's 200 presets, inspect the active preset's models and parameters, and read user impulse responses (IRs) and expression pedal settings.
 - Edit effects live. Enable or bypass modules, change models, and adjust their parameters. The editor follows footswitch and knob changes made on the GE150 itself.
 - Save, rename, copy, or drag GE150 presets into a new order, with automatic backups.
@@ -52,8 +64,6 @@ The GE150 implementation has been [verified on hardware running firmware V1.3.8]
 - Ask Claude Code or Codex to shape a tone. Use the GE150 **Assistant** tab to audition proposed bulk preset edits before applying them. The editor creates a backup first.
 - Keep guitar profiles and AI conversation history, and load cabinet IRs from TONE3000.
 - Run automatic checks against a connected GE150 with `ge150ctl hw-check`.
-- Browse and edit the Pocket Master over USB MIDI or Bluetooth, move supported effects in its chain, and back up its user presets. Basic editing works offline.
-- Create shortcuts for your Linux desktop on first launch.
 
 ## Installation
 
