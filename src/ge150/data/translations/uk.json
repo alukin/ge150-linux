@@ -516,5 +516,11 @@
   "Íconos": "Піктограми",
   "↶  Deshacer la última edición aplicada": "↶  Скасувати останню застосовану зміну",
   "✦  Con IA": "✦  З ШІ",
-  "✦ IA": "✦ ШІ"
+  "✦ IA": "✦ ШІ",
+  "Pregunta sobre el sonido de este preset…": "Запитайте про звучання цього пресета…",
+  "Preguntar a la IA": "Запитати ШІ",
+  "Instala Codex o Claude Code para usar el asistente.": "Для роботи помічника встановіть Codex або Claude Code.",
+  "Consultando al asistente…": "Очікуємо відповідь помічника…",
+  "El preset ha cambiado. Vuelve a preguntar.": "Пресет змінився. Запитайте ще раз.",
+  "Pulsa Aplicar en vivo para probar el cambio.": "Натисніть «Застосувати наживо», щоб перевірити зміну."
 }

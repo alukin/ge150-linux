@@ -134,6 +134,12 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
             raise UnsavedPreset(b"unsaved live record")
         return replace(edited, active_slot=target)
 
+    from unittest.mock import Mock
+    backend = Mock()
+    backend.run.return_value = {"explanation": "Gate preview", "control": "NR/Threshold",
+                                "value": 6}
+    monkeypatch.setattr(pocket_master_page, "available_backends", lambda: ["codex"])
+    monkeypatch.setattr(pocket_master_page, "make_backend", lambda key, model: backend)
     monkeypatch.setattr(pocket_master_page, "set_parameter", edit)
     monkeypatch.setattr(pocket_master_page, "select_preset", load)
     window.add_pocket_master()
@@ -142,7 +148,11 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
     assert isinstance(pocket, pocket_master_page.PocketMasterPage)
     window.device_tabs.setCurrentWidget(pocket)
     assert wait(lambda: pocket.value.value() == 5)
-    pocket.value.setValue(6)
+    assert [window.device_tabs.tabText(i) for i in range(2)] == ["GE150", "Pocket Master"]
+    pocket.ai_prompt.setText("Tighten the gate")
+    pocket.ask_button.click()
+    assert wait(lambda: "Gate preview" in pocket.ai_reply.text())
+    assert pocket.snapshot == snapshot and pocket.value.value() == 6
     pocket.apply_button.click()
     assert wait(lambda: pocket.snapshot == edited)
 

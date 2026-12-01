@@ -9,7 +9,7 @@ from math import isfinite
 from pathlib import Path
 from typing import TypeVar
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from ge150.i18n import tr
 from ge150.pocket_master.alsa import open_usb, read_usb_snapshot
+from ge150.pocket_master.assistant import Suggestion, suggest
 from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
 from ge150.pocket_master.bluetooth import BluetoothLink
 from ge150.pocket_master.catalog import Parameter, get_model
@@ -51,6 +52,7 @@ from ge150.pocket_master.protocol import (
     set_module_enabled,
     set_parameter,
 )
+from ge150.services.tone_ai import BACKENDS, available_backends, make_backend
 from ge150.ui.worker import TaskRunner
 
 _Result = TypeVar("_Result")
@@ -157,6 +159,27 @@ class PocketMasterPage(QWidget):
         detail.addLayout(header)
         detail.addWidget(self.chain)
         detail.addWidget(self.parameter_controls)
+        self.ai_runner = TaskRunner(self)
+        self.ai_prompt = QLineEdit()
+        self.ai_prompt.setPlaceholderText(tr("Pregunta sobre el sonido de este preset…"))
+        self.ai_provider = QComboBox()
+        for key in available_backends():
+            self.ai_provider.addItem(BACKENDS[key].name, key)
+        self.ask_button = QPushButton(tr("Preguntar a la IA"))
+        self.ask_button.clicked.connect(self._ask_ai)
+        self.ai_prompt.returnPressed.connect(self._ask_ai)
+        self.ai_reply = QLabel()
+        self.ai_reply.setTextFormat(Qt.TextFormat.PlainText)
+        self.ai_reply.setWordWrap(True)
+        ai_controls = QHBoxLayout()
+        ai_controls.addWidget(self.ai_prompt, 1)
+        ai_controls.addWidget(self.ai_provider)
+        ai_controls.addWidget(self.ask_button)
+        detail.addLayout(ai_controls)
+        detail.addWidget(self.ai_reply)
+        self.ai_runner.busy_changed.connect(self._update_preset_actions)
+        if not self.ai_provider.count():
+            self.ai_reply.setText(tr("Instala Codex o Claude Code para usar el asistente."))
         columns = QSplitter(Qt.Orientation.Horizontal)
         columns.addWidget(left)
         columns.addWidget(right)
@@ -212,6 +235,8 @@ class PocketMasterPage(QWidget):
         preset = self._selected_preset()
         snapshot = self.snapshot
         ready = not self.runner.busy and snapshot is not None
+        self.ask_button.setEnabled(ready and bool(self.ai_provider.count())
+                                   and not self.ai_runner.busy)
         persistent = ready and not self._is_wireless()
         selected = (
             preset if preset is not None and not self.presets.currentItem().isHidden() else None
@@ -366,6 +391,32 @@ class PocketMasterPage(QWidget):
         if param is not None and module is not None:
             self.value.setRange(param.minimum, param.maximum)
             self.value.setValue(round(module.parameters[param.index]))
+
+    def _ask_ai(self) -> None:
+        request = self.ai_prompt.text().strip()
+        snapshot = self.snapshot
+        if not request or snapshot is None or not self.ask_button.isEnabled():
+            return
+        key = self.ai_provider.currentData()
+        model = str(QSettings("ge150", "editor").value(f"ai/{key}/model", ""))
+        self.ai_reply.setText(tr("Consultando al asistente…"))
+
+        def preview(answer: Suggestion) -> None:
+            if self.snapshot is not snapshot or self.runner.busy:
+                self.ai_reply.setText(tr("El preset ha cambiado. Vuelve a preguntar."))
+                return
+            self.ai_reply.setText(answer.explanation)
+            if answer.module:
+                row = next(i for i, block in enumerate(snapshot.chain)
+                           if block.name == answer.module)
+                self.chain.setCurrentCell(row, 0)
+                self._show_parameters(selected_index=answer.parameter)
+                self.value.setValue(answer.value)
+                self.ai_reply.setText(answer.explanation + "\n" + tr(
+                    "Pulsa Aplicar en vivo para probar el cambio."))
+
+        self.ai_runner.run(lambda: suggest(make_backend(key, model), snapshot, request),
+                           preview, self.ai_reply.setText)
 
     def _apply_parameter(self) -> None:
         module = self._selected_module()

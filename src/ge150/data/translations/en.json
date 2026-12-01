@@ -513,5 +513,11 @@
   "Íconos": "Icons",
   "↶  Deshacer la última edición aplicada": "↶  Undo the last applied edit",
   "✦  Con IA": "✦  With AI",
-  "✦ IA": "✦ AI"
+  "✦ IA": "✦ AI",
+  "Pregunta sobre el sonido de este preset…": "Ask about this preset’s tone…",
+  "Preguntar a la IA": "Ask AI",
+  "Instala Codex o Claude Code para usar el asistente.": "Install Codex or Claude Code to use the assistant.",
+  "Consultando al asistente…": "Asking the assistant…",
+  "El preset ha cambiado. Vuelve a preguntar.": "The preset changed. Ask again.",
+  "Pulsa Aplicar en vivo para probar el cambio.": "Press Apply live to try the change."
 }
