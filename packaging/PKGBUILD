@@ -2,7 +2,7 @@
 pkgname=ge150plus-git
 pkgver=0.6.0
 pkgrel=1
-pkgdesc="Linux editor (GUI and CLI) for the Mooer GE150 multi-effects pedal"
+pkgdesc="Linux editor for Mooer GE150 and Sonicake Pocket Master multi-effects pedals"
 arch=('any')
 url="https://github.com/alukin/ge150-linux"
 license=('MIT')

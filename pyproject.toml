@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ge150plus"
 version = "0.6.0"
-description = "Linux editor and CLI for Mooer GE150 and Sonicake Pocket Master pedals"
+description = "Linux editor for Mooer GE150 and Sonicake Pocket Master pedals, with a CLI for GE150"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "wh01s17" }]
-keywords = ["mooer", "ge150", "guitar", "multi-effects", "pedal", "editor", "linux"]
+keywords = ["mooer", "ge150", "sonicake", "pocket-master", "guitar", "multi-effects", "pedal", "editor", "linux"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: X11 Applications :: Qt",

@@ -4,7 +4,14 @@
 
 [Original Spanish README](README.es.md) · [Upstream GE150 Editor README](https://github.com/wh01s17/ge150-linux/blob/main/README.md)
 
-GE150Plus is an open-source Linux editor for the **Mooer GE150** and **Sonicake Pocket Master**. Open the graphical editor with `ge150plus`, or use `ge150ctl` to control the GE150 from the command line. The GE150 USB implementation was developed by reverse-engineering *Mooer Studio for GE150* for Windows. The [project plan](plan.md) describes the protocol, architecture, and roadmap.
+GE150Plus brings two multi-effects pedals into one open-source Linux editor. Run `ge150plus` and select your pedal’s tab.
+
+| Supported pedal | Connection | What you can do |
+| --- | --- | --- |
+| **[Sonicake Pocket Master](#pocket-master)** | USB MIDI or Bluetooth MIDI | Browse all 100 presets, turn knobs live, swap effect models, drag movable blocks into signal-chain order, and ask the AI assistant for tone changes. Use USB to save or restore presets. |
+| **[Mooer GE150](#ge150)** | USB | Edit all 200 presets, assign the expression pedal, load cabinet IRs, and use the AI assistant. The GE150 also has a command-line interface, `ge150ctl`. |
+
+Both pedals support offline preset editing. The GE150 USB implementation was developed by reverse-engineering *Mooer Studio for GE150* for Windows. The [project plan](plan.md) describes the protocol, architecture, and roadmap.
 
 The GE150 implementation has been [verified on hardware running firmware V1.3.8](docs/verificacion-hardware.md). Back up your presets before making extensive changes. See the [changelog](CHANGELOG.md) for release notes and the [publishing guide](PUBLISH.md) for release instructions.
 
