@@ -45,6 +45,7 @@ from ge150.ui.dialogs import IrDialog
 from ge150.ui.exp_view import ExpPage
 from ge150.ui.icons import icon
 from ge150.ui.module_editor import ModuleEditor
+from ge150.ui.pocket_master_page import PocketMasterPage
 from ge150.ui.preset_list import PresetList
 from ge150.ui.settings_dialog import SettingsDialog
 from ge150.ui.theme import TEXT
@@ -53,6 +54,14 @@ from ge150.ui.worker import TaskRunner
 
 LOADING_DOT_MS = 400  # like the AI's «trabajando...» (working.py)
 BACKUP_STEPS = 3  # what backup_service.create_backup reports
+
+
+def create_device_tabs(ge150_page: QWidget) -> QTabWidget:
+    tabs = QTabWidget()
+    tabs.setDocumentMode(True)
+    tabs.setTabBarAutoHide(True)
+    tabs.addTab(ge150_page, tr("GE150 · Guitarra"))
+    return tabs
 
 
 class MainWindow(QMainWindow):
@@ -159,10 +168,7 @@ class MainWindow(QMainWindow):
         self.ai_host.proposed.connect(self._proposed)
         central_layout.addWidget(self.tabs, 1)
         self.central = central
-        self.device_tabs = QTabWidget()
-        self.device_tabs.setDocumentMode(True)
-        self.device_tabs.setTabBarAutoHide(True)
-        self.device_tabs.addTab(self.central, "MOOER GE150")
+        self.device_tabs = create_device_tabs(self.central)
         self.setCentralWidget(self.device_tabs)
 
         self.progress = QProgressBar()
@@ -183,6 +189,8 @@ class MainWindow(QMainWindow):
         toggle.setShortcut(QKeySequence("Ctrl+K"))
         toggle.triggered.connect(self.ai_button.toggle)
         self.addAction(toggle)
+        self._ge150_shortcuts = [toggle]
+        self._ai_panel_was_open = False
 
         self._build_menus()
         self.presets.activated.connect(self.load_preset)
@@ -202,6 +210,23 @@ class MainWindow(QMainWindow):
         self.runner.busy_changed.connect(self.presets.set_busy)
         self.central.setEnabled(False)
 
+    def add_pocket_master(self) -> None:
+        self.device_tabs.addTab(PocketMasterPage(), tr("Pocket Master · Bajo"))
+        self.device_tabs.currentChanged.connect(self._device_changed)
+
+    def _device_changed(self, _: int) -> None:
+        ge150_active = self.device_tabs.currentWidget() is self.central
+        self.menuBar().setVisible(ge150_active)
+        self.statusBar().setVisible(ge150_active)
+        for action in self._ge150_shortcuts:
+            action.setEnabled(ge150_active)
+        if ge150_active:
+            if self._ai_panel_was_open and self.central.isEnabled():
+                self.ai_panel.show()
+        else:
+            self._ai_panel_was_open = not self.ai_panel.isHidden()
+            self.ai_panel.hide()
+
     # --- menus ---------------------------------------------------------------
 
     def _action(self, menu_name: str, text: str, slot, shortcut: str | None = None) -> QAction:  # type: ignore[no-untyped-def]
@@ -210,6 +235,8 @@ class MainWindow(QMainWindow):
         action = QAction(text, self)
         if shortcut:
             action.setShortcut(QKeySequence(shortcut))
+            if shortcut != "Ctrl+Q":
+                self._ge150_shortcuts.append(action)
         action.triggered.connect(slot)
         menu.addAction(action)
         return action
@@ -233,7 +260,8 @@ class MainWindow(QMainWindow):
         archive.aboutToShow.connect(self._refresh_shortcuts_action)
         self._refresh_shortcuts_action()
         archive.addSeparator()
-        self._action("&Archivo", tr("Salir"), self.close, "Ctrl+Q")
+        quit_action = self._action("&Archivo", tr("Salir"), self.close, "Ctrl+Q")
+        self.addAction(quit_action)
         self._action("&Preset", tr("Guardar"), self.save_current, "Ctrl+S")
         self._action("&Preset", tr("Guardar en otra ranura…"), self.save_as, "Ctrl+Shift+S")
         self._action("&Preset", tr(
@@ -446,7 +474,9 @@ class MainWindow(QMainWindow):
             "Se perdió la conexión con la GE150:\n{reason}\n\n"
             "Vuelve a conectarla y reinicia el editor.", reason=reason,
         )
-        QMessageBox.warning(self, tr("Pedalera desconectada"), message)
+        self.status_label.setToolTip(message)
+        if self.device_tabs.currentWidget() is self.central:
+            QMessageBox.warning(self, tr("Pedalera desconectada"), message)
 
     def _error(self, message: str) -> None:
         self._stop_loading()

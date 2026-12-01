@@ -18,13 +18,14 @@ from PySide6.QtCore import (
     QTranslator,
 )
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
 
 from ge150.i18n import DEFAULT_LANGUAGE, languages, set_language, tr
 from ge150.protocol.session import DeviceSession
 from ge150.services.editor import Editor
 from ge150.ui import scale
-from ge150.ui.main_window import MainWindow
+from ge150.ui.main_window import MainWindow, create_device_tabs
+from ge150.ui.pocket_master_page import PocketMasterPage
 from ge150.ui.theme import apply_theme
 from ge150.usb import open_transport
 from ge150.usb.transport import Transport, TransportError
@@ -77,6 +78,22 @@ def _create_application(language: str) -> QApplication:
     return app
 
 
+def _pocket_master_window(ge150_error: str) -> QMainWindow:
+    status = QLabel(ge150_error)
+    status.setTextFormat(Qt.TextFormat.PlainText)
+    status.setWordWrap(True)
+    status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    tabs = create_device_tabs(status)
+    pocket = PocketMasterPage()
+    tabs.addTab(pocket, tr("Pocket Master · Bajo"))
+    tabs.setCurrentWidget(pocket)
+    window = QMainWindow()
+    window.setWindowTitle("GE150 Editor")
+    window.resize(1280, 820)
+    window.setCentralWidget(tabs)
+    return window
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     set_language(args.language)
@@ -89,9 +106,12 @@ def main(argv: list[str] | None = None) -> int:
             "No se pudo abrir la pedalera:\n{exc}\n\n"
             "Prueba «ge150 --sim» para usar el simulador.", exc=exc,
         )
-        QMessageBox.critical(None, tr("GE150 no disponible"), message)
-        return 1
+        pocket_window = _pocket_master_window(message)
+        pocket_window.show()
+        return app.exec()
     window = MainWindow(Editor(session), session)
+    if not args.sim:
+        window.add_pocket_master()
     window.show()
     window.start_sync()
     QTimer.singleShot(0, window.offer_shortcuts)  # first start: menu entry and desktop icon

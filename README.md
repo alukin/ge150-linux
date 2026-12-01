@@ -187,6 +187,15 @@ ge150 --sim      # con el simulador, sin hardware
 ge150 --language en   # menús y editor de presets en inglés
 ```
 
+La pestaña **Pocket Master · Bajo** muestra los 100 presets y la cadena de efectos activa
+de una Sonicake Pocket Master conectada por USB MIDI. Puedes buscar presets y usar
+**Volver a leer la pedalera** para actualizar la vista. Esta pestaña es de solo lectura y
+funciona sin internet, también cuando la GE150 está desconectada.
+
+Para habilitar el acceso MIDI en una instalación desde este repositorio, instala
+`pip install '.[gui,pocket]'` en el entorno virtual del editor. En Linux se necesita
+también `libasound` y acceso al secuenciador ALSA (`/dev/snd/seq`).
+
 El inglés cubre el editor principal, la cadena de efectos, el pedal de expresión, los ajustes,
 las IR de usuario, las ventanas de información, la interfaz del asistente y los controles y
 diálogos de TONE3000. El catálogo web y las descripciones proceden de TONE3000.

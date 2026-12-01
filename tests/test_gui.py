@@ -13,9 +13,16 @@ from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from ge150.i18n import set_language  # noqa: E402
+from ge150.pocket_master.protocol import (  # noqa: E402
+    ModuleState,
+    PocketMasterError,
+    PresetName,
+    Snapshot,
+)
 from ge150.protocol.session import DeviceSession  # noqa: E402
 from ge150.services.editor import Editor  # noqa: E402
 from ge150.sim.sim_transport import SimTransport  # noqa: E402
+from ge150.ui import pocket_master_page  # noqa: E402
 from ge150.ui.ai_permissions_dialog import AiPermissionsDialog  # noqa: E402
 from ge150.ui.main_window import MainWindow  # noqa: E402
 
@@ -65,6 +72,38 @@ def test_single_device_tab_keeps_ge150_as_the_current_page(window: MainWindow) -
     assert window.device_tabs.count() == 1
     assert window.device_tabs.currentWidget() is window.central
     assert window.device_tabs.tabBar().isHidden()
+
+
+def test_pocket_master_tab_reads_independently_of_ge150(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = Snapshot(
+        "2.2.1", tuple(PresetName(i, f"Tone {i}") for i in range(100)), 49,
+        (ModuleState("AMP", True, 0x07000003),),
+    )
+    monkeypatch.setattr(pocket_master_page, "read_usb_snapshot", lambda: snapshot)
+    window.add_pocket_master()
+    window.show()
+    pocket = window.device_tabs.widget(1)
+    assert isinstance(pocket, pocket_master_page.PocketMasterPage)
+    window.device_tabs.setCurrentWidget(pocket)
+    assert wait(lambda: pocket.presets.count() == 102)  # 100 presets and two bank headings
+    assert "P50 Tone 49" in pocket.active.text()
+    assert pocket.chain.item(0, 2).text() == "0x07000003"
+    assert not window.menuBar().isVisible()
+    assert all(not action.isEnabled() for action in window._ge150_shortcuts)
+
+    def disconnect() -> Snapshot:
+        raise PocketMasterError("USB disconnected")
+
+    monkeypatch.setattr(pocket_master_page, "read_usb_snapshot", disconnect)
+    pocket.refresh()
+    assert wait(lambda: "USB disconnected" in pocket.connection.text())
+    assert pocket.presets.count() == 0
+    window.device_tabs.setCurrentWidget(window.central)
+    assert window.menuBar().isVisible()
+    assert all(action.isEnabled() for action in window._ge150_shortcuts)
+    assert window.presets.list.count() == 200
 
 
 def test_english_catalog_translates_editor_widgets(request: pytest.FixtureRequest) -> None:
