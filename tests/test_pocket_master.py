@@ -232,6 +232,7 @@ def test_save_verifies_active_destination_and_complete_readback(
         *live_exchange(0, live), stored_exchange(0, old),
         stored_exchange(0, old), *live_exchange(0, live),
         (b"\x11\x4a" + pack("<I10s", 0, b"New"), reply(b"\x14\x08", b"\x00")),
+        (protocol.STORED + pack("<I", 0), []),
         stored_exchange(0, new),
         *directory_exchange(), *live_exchange(0, live),
     ])

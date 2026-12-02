@@ -389,7 +389,7 @@ class PocketMasterPage(QWidget):
 
         def finished(result: tuple[Snapshot, Path | None] | PocketMasterError) -> None:
             if isinstance(result, PocketMasterError):
-                self._display_error(str(result))
+                self._storage_error(str(result))
                 return
             snapshot, backup = result
             self._display(snapshot)
@@ -399,7 +399,7 @@ class PocketMasterPage(QWidget):
             self.connection.setText(message)
 
         self.connection.setText(tr("Guardando preset en {slot}…", slot=preset.label))
-        self.runner.run(partial(_run, self._operation(operation)), finished, self._display_error)
+        self.runner.run(partial(_run, self._operation(operation)), finished, self._storage_error)
 
     def _selected_module(self) -> ModuleState | None:
         row = self.chain.row

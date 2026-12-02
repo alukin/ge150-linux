@@ -430,8 +430,15 @@ def _user_slot(slot: int) -> None:
 
 
 def _verify_stored_preset(transport: MidiTransport, slot: int, expected: bytes) -> None:
-    deadline = monotonic() + 1.5
-    while read_stored_preset(transport, slot) != expected:
+    deadline = monotonic() + 4.5
+    while True:
+        try:
+            if read_stored_preset(transport, slot) == expected:
+                return
+        except ReadTimeout:
+            # The pedal can still be busy committing the preset. Retry only the read.
+            if monotonic() >= deadline:
+                raise
         if monotonic() >= deadline:
             raise PocketMasterError("The Pocket Master stored preset did not match the request")
         sleep(0.05)
