@@ -139,7 +139,8 @@ def test_pocket_master_live_controls_and_dirty_switch_confirmation(
                                 "value": 6}
     monkeypatch.setattr(pocket_master_page, "available_backends", lambda: ["codex"])
     monkeypatch.setattr(pocket_master_page, "make_backend", lambda key, model: backend)
-    monkeypatch.setattr(pocket_master_page, "set_parameter", edit)
+    monkeypatch.setattr("ge150.pocket_master.protocol.read_snapshot", lambda _: snapshot)
+    monkeypatch.setattr("ge150.pocket_master.protocol.set_parameter", edit)
     monkeypatch.setattr(pocket_master_page, "select_preset", load)
     window.add_pocket_master()
     window.show()

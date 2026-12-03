@@ -15,7 +15,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as MCPToolError
@@ -43,6 +43,13 @@ class ModuleSetting(BaseModel):
     on: bool
     model: str = Field("", description="model name from get_catalog; empty keeps the current")
     params: list[ParamValue] = Field(default_factory=list)
+
+
+class EditOperation(BaseModel):
+    kind: Literal["model", "enabled", "control", "before", "after"]
+    module: str
+    value: str | bool | int | float
+    control: str | None = None
 
 
 class PresetModuleEdit(BaseModel):
@@ -127,6 +134,13 @@ def build_server(tools: PedalTools | Any) -> MCPServer:
         Not saved; undo reverts it."""
         data = [m.model_dump() for m in modules]
         return _call(lambda: tools.apply_patch(data, name))
+
+    @server.tool(annotations=LIVE)
+    def edit_operations(operations: list[EditOperation]) -> dict[str, Any]:
+        """Preview and confirm ordered live edits once. enabled uses a boolean, model a
+        catalogue name, control a label and display value. GE150 block order is fixed."""
+        return _call(lambda: tools.edit_operations([op.model_dump(exclude_none=True)
+                                                    for op in operations]))
 
     @server.tool(annotations=LIVE)
     def undo() -> dict[str, Any]:

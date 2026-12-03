@@ -236,10 +236,10 @@ def _send_change(transport: MidiTransport, message: bytes) -> None:
     transport.send(_encode(message))
     deadline = monotonic() + 0.35
     while (remaining := deadline - monotonic()) > 0:
-        message = transport.receive(remaining)
-        if message is None:
+        reply = transport.receive(remaining)
+        if reply is None:
             return  # the subsequent readback will decide whether the write applied
-        _, index, body = _decode(message)
+        _, index, body = _decode(reply)
         if index == 0 and body.startswith(b"\x14\x08"):
             if body != b"\x14\x08\x00":
                 raise PocketMasterError("The Pocket Master rejected the live change")
@@ -302,9 +302,12 @@ def set_model(
         _send_change(transport, b"\x11\x47" + pack("<" + "I" * len(fields), *fields))
 
     def mismatch(chain: tuple[ModuleState, ...]) -> str:
-        if any(m.name == block.name and m.model_id == target for m in chain):
+        actual = next(m.model_id for m in chain if m.name == block.name)
+        if actual == target:
             return ""
-        return "The Pocket Master did not confirm the model change"
+        model = get_model(block.name, actual)
+        return (f"{block.name}: requested {model_choices(block.name)[target].name}, "
+                f"pedal reports {model.name if model else hex(actual)}")
 
     return _confirm_live(transport, snapshot, mismatch)
 
@@ -370,6 +373,17 @@ def moved_order(chain: tuple[ModuleState, ...], name: str, direction: int) -> tu
     return _expand(units)
 
 
+def placement_order(chain: tuple[ModuleState, ...], name: str, target: str,
+                    after: bool) -> tuple[str, ...]:
+    """Resolve a placement against this chain, including an already satisfied request."""
+    order = tuple(b.name for b in chain)
+    if (name not in _MOVABLE or name not in order or target not in order or name == target
+            or (target == "Clone" and after) or _expand(_units(order)) != order):
+        return ()
+    distance = drop_distance(chain, name, target, after)
+    return moved_order(chain, name, distance) if distance else order
+
+
 def move_module(
     transport: MidiTransport, snapshot: Snapshot, name: str, direction: int,
 ) -> Snapshot:
@@ -390,7 +404,7 @@ def set_parameter(
 ) -> Snapshot:
     model = get_model(name, model_id)
     param = next((p for p in model.parameters if p.index == index), None) if model else None
-    if param is None or not param.minimum <= value <= param.maximum:
+    if model is None or param is None or not param.minimum <= value <= param.maximum:
         raise PocketMasterError("Unsupported Pocket Master parameter or value")
     slot, live = _read_live(transport)
     if slot != snapshot.active_slot:

@@ -222,3 +222,39 @@ def test_ai_sees_a_sign_in_made_in_the_editor(tools: PedalTools, tmp_path) -> No
         tools.tone3000_search("mesa")
     store.save(Credentials("t3k_pub_x", "tok", "ref", 1e12))  # the editor's own client
     assert tools.tone3000_search("mesa")["tones"] == []
+
+
+def test_ordered_edits_preview_once_and_reject_invalid_tail(tools: PedalTools) -> None:
+    ops = [{"kind": "model", "module": "FX", "value": "TOUCH WAH"},
+           {"kind": "control", "module": "FX", "control": "PEAK", "value": 70}]
+    asked = []
+    tools.confirm = lambda q: asked.append(q) is not None
+    original = tools.get_current_patch()
+    with pytest.raises(ToolError, match="fixed"):
+        tools.edit_operations([*ops, {"kind": "before", "module": "FX", "value": "DS"}])
+    assert not asked
+    with pytest.raises(ToolError, match="declined"):
+        tools.edit_operations(ops)
+    assert len(asked) == 1 and "TOUCH WAH" in asked[0] and "→ 70" in asked[0]
+    assert tools.get_current_patch() == original
+    tools.confirm = lambda _: True
+    assert len(tools.edit_operations(ops)["applied"]) == 2
+    assert tools.get_current_patch()["modules"][0]["params"]["PEAK"] == "70"
+    tools.undo()
+    assert tools.get_current_patch() == original
+
+
+def test_ordered_edit_lost_reply_marks_applied_step(tools: PedalTools, monkeypatch) -> None:
+    ops = [{"kind": "model", "module": "FX", "value": "TOUCH WAH"},
+           {"kind": "control", "module": "FX", "control": "PEAK", "value": 70}]
+    tools.confirm = lambda _: True
+    write = tools.editor.write_module
+
+    def lost_reply(block):
+        write(block)
+        raise OSError("lost reply")
+
+    monkeypatch.setattr(tools.editor, "write_module", lost_reply)
+    with pytest.raises(ToolError, match="verified on pedal") as error:
+        tools.edit_operations(ops)
+    assert "Unattempted: FX TOUCH WAH · PEAK" in str(error.value)

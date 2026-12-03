@@ -36,6 +36,7 @@ from ge150.pocket_master.assistant import Suggestion, suggest
 from ge150.pocket_master.backups import backup_user_presets, restore_with_backup, save_with_backup
 from ge150.pocket_master.bluetooth import BluetoothLink
 from ge150.pocket_master.catalog import Parameter, get_model, model_choices
+from ge150.pocket_master.plan import apply as apply_plan
 from ge150.pocket_master.protocol import (
     USER_PRESET_COUNT,
     MidiTransport,
@@ -543,45 +544,21 @@ class PocketMasterPage(QWidget):
             return suggest(backend, snapshot, request)
 
         def preview(answer: Suggestion) -> None:
-            if self.snapshot is not snapshot or self.runner.busy:
+            if self.snapshot is not snapshot or self.runner.busy or self.pending or self.sending:
                 self.chat.reply(tr("El preset ha cambiado. Vuelve a preguntar."))
                 return
-            message = answer.explanation
-            if answer.model_change or answer.move:
-                details = []
-                if answer.model_change:
-                    name, number = answer.model_change
-                    details.append(f"{name} → {model_choices(name)[number].name}")
-                if answer.move:
-                    order = moved_order(snapshot.chain, *answer.move)
-                    details.append(" → ".join(m for m in order if m != "Clone"))
-                self.chat.reply(message + "\n" + "\n".join(details))
-                if QMessageBox.question(self, tr("Aplicar en vivo"), "\n".join(details)
-                                        ) == QMessageBox.StandardButton.Yes:
-                    def apply(transport: MidiTransport) -> Snapshot:
-                        result = snapshot
-                        if answer.model_change:
-                            name, number = answer.model_change
-                            block = next(m for m in result.chain if m.name == name)
-                            result = set_model(transport, block, number, result)
-                        if answer.move:
-                            result = move_module(transport, result, *answer.move)
-                        return result
-                    self._edit(apply, self._live_edit_result)
-                return
-            if answer.module:
-                row = next(i for i, block in enumerate(snapshot.chain)
-                           if block.name == answer.module)
-                block = snapshot.chain[row]
-                model_info = get_model(block.name, block.model_id)
-                param = next(p for p in model_info.parameters if p.index == answer.parameter)
-                change = f"{block.name} · {param.label} → {answer.value}"
-                if QMessageBox.question(self, tr("Aplicar en vivo"), message + "\n" + change
-                                        ) == QMessageBox.StandardButton.Yes:
-                    self.chain.select(row)
-                    self._show_parameters(selected_index=answer.parameter)
-                    self.value.setValue(answer.value)
+            message = "\n".join([answer.explanation, *(step.preview for step in answer.steps)])
             self.chat.reply(message)
+            if answer.steps and QMessageBox.question(
+                self, tr("Aplicar en vivo"), message, QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+            ) == QMessageBox.StandardButton.Yes:
+                def finished(result: Snapshot | PocketMasterError) -> None:
+                    if isinstance(result, PocketMasterError):
+                        self.chat.reply(str(result))
+                    self._live_edit_result(result)
+
+                self._edit(lambda t: apply_plan(t, snapshot, answer.steps), finished)
 
         self.ai_runner.run(generate, preview, self.chat.reply)
 

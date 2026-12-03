@@ -15,8 +15,8 @@ from typing import Any, TypeVar
 
 from ge150.i18n import tr
 from ge150.model.gear import MODULE_TAGS, describe, gear_for
-from ge150.model.preset import EXP_KEYS, EXP_OFFSET, MODULES, PRESET_COUNT
-from ge150.services import ai_permissions, tone_ai
+from ge150.model.preset import EXP_KEYS, EXP_OFFSET, MODULES, PRESET_COUNT, Preset
+from ge150.services import ai_permissions, edit_plan, ge150_plan, tone_ai
 from ge150.services.editor import Editor
 
 Confirm = Callable[[str], bool]
@@ -30,7 +30,7 @@ T = TypeVar("T")
 INSTRUCTIONS = """Controls a MOOER GE150 guitar multi-effects pedal connected to this computer.
 Signal chain (fixed order): FX -> DS -> AMP -> CAB -> NS -> EQ -> MOD -> DELAY -> REVERB.
 Workflow: read get_current_patch, look up models with get_catalog(module), then change the
-sound with set_module or apply_patch: they change the LOADED preset (get_current_patch
+sound with edit_operations for one reviewed series of edits on the LOADED preset (get_current_patch
 says which), never another one. Changes are LIVE in the edit buffer and are NOT saved:
 the user saves it (Save in the GE150 editor, or save_preset if they ask you to). Use undo
 to go back. To change several STORED presets (e.g. "every Av83 preset"), read them with
@@ -220,6 +220,43 @@ class PedalTools:
         return self.apply_patch([entry])
 
     def apply_patch(self, modules: list[dict[str, Any]], name: str = "") -> dict[str, Any]:
+        if self.confirm is not None or len(modules) > 1:
+            with self.lock:
+                baseline = ge150_plan.read_live(self.editor)
+                projected = baseline.copy()
+                steps = []
+                warnings = []
+                for entry in modules:
+                    try:
+                        proposal = tone_ai.parse_proposal({"modules": [entry]}, self.editor,
+                                                          base=projected)
+                    except tone_ai.ToneAIError as exc:
+                        raise ToolError(str(exc)) from exc
+                    if len(modules) > 1 and proposal.warnings:
+                        raise ToolError("\n".join(proposal.warnings))
+                    warnings.extend(proposal.warnings)
+                    change = proposal.changes[0]
+                    module = MODULE_TAGS[change.index]
+                    ops = []
+                    if entry.get("model") and change.model:
+                        label = self.editor.model_display(change.index, change.model.number - 1)
+                        ops.append(edit_plan.Operation("model", module, label))
+                    ops.append(edit_plan.Operation("enabled", module, change.on))
+                    for param in change.model.params if change.model else ():
+                        if param.word in change.raw:
+                            value = param.from_raw(change.raw[param.word])
+                            ops.append(edit_plan.Operation("control", module, value, param.name))
+                    try:
+                        chunk = ge150_plan.plan(self.editor, projected, tuple(ops))
+                    except ValueError as exc:
+                        raise ToolError(str(exc)) from exc
+                    steps.extend(chunk)
+                    projected.set_module(chunk[-1].block)
+            return {"applied": self._review(baseline, steps), "warnings": warnings,
+                    "note": "live only, not saved yet"}
+        return self._legacy_patch(modules, name)
+
+    def _legacy_patch(self, modules: list[dict[str, Any]], name: str = "") -> dict[str, Any]:
         def run() -> dict[str, Any]:
             proposal = tone_ai.parse_proposal(
                 {"name": name, "explanation": "", "modules": modules}, self.editor)
@@ -235,6 +272,32 @@ class PedalTools:
             return self._locked(run)
         except tone_ai.ToneAIError as exc:
             raise ToolError(str(exc)) from exc
+
+    def edit_operations(self, operations: list[dict[str, Any]]) -> dict[str, Any]:
+        """Review the entire ordered plan once, then verify each write on the pedal."""
+        try:
+            parsed = edit_plan.operations(operations)
+            with self.lock:
+                baseline = ge150_plan.read_live(self.editor)
+                steps = ge150_plan.plan(self.editor, baseline, parsed)
+            return {"applied": self._review(baseline, steps)}
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+
+    def _review(self, baseline: Preset, steps: list[ge150_plan.Step]) -> list[str]:
+        if not steps:
+            return []
+        if self.confirm is None:
+            raise ToolError("Reviewing live edits needs the GE150 editor open")
+        self._ask("\n".join(step.preview for step in steps))
+        with self.lock:
+            if ge150_plan.read_live(self.editor) != baseline:
+                raise ToolError("GE150 preset changed since preview")
+            self.history.append(list(baseline.words))
+            try:
+                return ge150_plan.apply(self.editor, baseline, steps)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from exc
 
     def undo(self) -> dict[str, Any]:
         def run() -> dict[str, Any]:
@@ -402,7 +465,7 @@ class PedalTools:
             result.update(stored=True, slot=slot)
         result["model"] = f"CAB {26 + result['slot']}"
         if use:
-            self.apply_patch([{"module": "CAB", "on": True, "model": result["model"]}])
+            self._legacy_patch([{"module": "CAB", "on": True, "model": result["model"]}])
             result["selected"] = True
             result["note"] = (f"{result.get('note', 'stored')}; selected in the CAB module "
                               "(live; undo reverts the selection, not the stored IR)")
@@ -454,6 +517,7 @@ def _param_info(param: Any) -> dict[str, Any]:
 
 #: Permissions (``services/ai_permissions.py``) each tool needs; reading needs none.
 TOOL_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    "edit_operations": ("live",),
     "set_module": ("live",), "apply_patch": ("live",), "undo": ("live",),
     "select_preset": ("live",), "save_preset": ("save",),
     "tone3000_search": ("tone3000",), "tone3000_get": ("tone3000",),

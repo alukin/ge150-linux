@@ -28,6 +28,7 @@ LABELS = {"get_catalog": "revisa el catálogo", "get_current_patch": "lee el son
           "list_user_irs": "lee las IR de usuario", "get_guitar": "lee tu guitarra",
           "get_settings": "lee los ajustes",
           "set_module": "cambia un módulo", "apply_patch": "aplica un sonido",
+          "edit_operations": "aplica un sonido",
           "undo": "deshace", "select_preset": "cambia de preset", "save_preset": "guarda",
           "tone3000_search": "busca en TONE3000", "tone3000_get": "lee TONE3000",
           "load_tone3000_ir": "carga una IR de TONE3000", "get_presets": "lee varios presets",

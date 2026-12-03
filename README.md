@@ -280,7 +280,7 @@ Before writing a batch, the editor makes a full `.mbf` backup under `~/.local/sh
 
 <p align="center"><img src="docs/img/asistente.png" alt="Assistant tab showing pending preset changes" width="900"></p>
 
-Both GE150 chats save conversation history. Click the clock to reopen a chat, resume the conversation, and return to its associated preset. The **Pocket Master** tab has its own tone assistant and chat history. For example, ask it to put a Flanger in FX2 before the amp, then review the proposed changes.
+Both GE150 chats save conversation history. Click the clock to reopen a chat, resume the conversation, and return to its associated preset. The **Pocket Master** tab has its own tone assistant and chat history. In either pedal’s live chat, you can ask for several model, bypass, and control changes together. Review the ordered before-and-after preview and confirm once. The editor checks each write against the pedal and reports where it stopped if a change fails. The Pocket Master also supports moving effects around its fixed DRV/AMP/IR/EQ group. The GE150 has a fixed signal chain.
 
 ### Your guitars
 
